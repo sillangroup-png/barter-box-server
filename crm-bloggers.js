@@ -114,6 +114,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
       whatsapp: b.blogger_whatsapp || null, managerWhatsapp: b.manager_whatsapp || null, managerInstagram: b.manager_instagram || null,
       exclusive: !!b.is_exclusive, contactedAt: b.contacted_at || null, updatedAt: b.updated_at || null, createdAt: b.created_at || null,
       deals: ds.length,
+      isIp: !!b.is_ip || !!(b.ip_requisites && Object.values(b.ip_requisites).some(Boolean)), // 30.11.2026: работает по ИП
     };
   }
 
@@ -328,6 +329,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
       if (body.exclusive !== undefined) { if (!canExportReq(req)) throw Object.assign(new Error('Звёздочку ставят Нина и Сая'), { code: 400 }); b.is_exclusive = !!body.exclusive; }
       const fields = { lastComment: 'last_comment', notes: 'notes', whatsapp: 'blogger_whatsapp', category: 'category', name: 'name', instagram: 'instagram_url', tiktok: 'tiktok_url', managerInstagram: 'manager_instagram', managerWhatsapp: 'manager_whatsapp' };
       if (body.er !== undefined) b.er = num(body.er);
+      if (body.isIp !== undefined) b.is_ip = !!body.isIp; // 30.11.2026: отметка «ИП»
       if (body.ipRequisites && typeof body.ipRequisites === 'object') { const R = ['name', 'iin', 'head', 'address', 'iban', 'bank', 'bik', 'kbe', 'phone', 'email']; b.ip_requisites = Object.fromEntries(R.map((k) => [k, str(body.ipRequisites[k], 300) || ''])); }
       for (const [k, f] of Object.entries(fields)) if (body[k] !== undefined) b[f] = str(body[k], 2000);
       const nums = { followers: 'instagram_followers', followersTT: 'tiktok_followers', reach: 'instagram_avg_reach', reachTT: 'tiktok_avg_reach', storiesReach: 'stories_avg_reach',
