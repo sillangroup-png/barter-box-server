@@ -3584,7 +3584,7 @@ function renderLogin(){
     document.querySelectorAll(".role-btn").forEach(b=>b.classList.remove("selected"));
     document.getElementById(id).classList.add("selected");
   }
-const STAFF_GROUPS = [["Менеджеры",["Камила","Зарина","Марина","Сабрина","Надира","Мадина","Оксана","Анастасия","Ажар"]],["Тимлид",["Анеля"]],["Руководство",["Сауле","Мария"]],["Крупные",["Ольга","Алтынай"]],["Свой логин",["Нина","Сая"]]];
+const STAFF_GROUPS = [["Менеджеры",["Камила","Зарина","Марина","Сабрина","Надира","Мадина","Оксана","Анастасия","Ажар"]],["Тимлид",["Анеля"]],["Руководство",["Сауле","Мария"]],["Крупные",["Ольга","Алтынай","Айгерим"]],["Свой логин",["Нина","Сая"]]];
   function renderStaffLoginForm(role){
     selectRoleBtn(role==="manager" ? "pick-manager" : "pick-marketer");
     const body = document.getElementById("login-body");
@@ -3616,7 +3616,7 @@ const STAFF_GROUPS = [["Менеджеры",["Камила","Зарина","Ма
         const data = await withBusy(btn, ()=> Api.login(role, login, password, actor));
         if(!data.name && !actor){ toast("Выберите ваше имя", true); return; }
         saveActor(data.name || actor);
-        UI.role = data.role || role; UI.authToken = data.token; UI.readOnly = !!data.readOnly; UI.canExport = !!data.canExport; saveSession(); UI.tab = ["Ольга","Алтынай"].includes(data.name||actor) ? "dashboard" : "desk";
+        UI.role = data.role || role; UI.authToken = data.token; UI.readOnly = !!data.readOnly; UI.canExport = !!data.canExport; saveSession(); UI.tab = ["Ольга","Алтынай","Айгерим"].includes(data.name||actor) ? "dashboard" : "desk";
         try{ const me = await Api.me(); UI.lvl = me.lvl || null; UI.team = me.team || []; }catch(e){}
         await DataManager.load(); // токена не было до этого момента — предыдущая попытка загрузки данных 401'ится
         render();
@@ -3685,7 +3685,7 @@ const MARKETER_TABS = [
 const MGR_TABS = [{id:"desk",label:"Рабочий стол"},{id:"crmBloggers",label:"Блогеры"},{id:"tzBase",label:"База ТЗ"},{id:"microInfluencers",label:"Интеграции микро/средние"},{id:"microCalendar",label:"Планер блогеров"},{id:"crmPayments",label:"Оплаты"},{id:"deliveryReq",label:"Доставки"},{id:"contracts",label:"Договоры"}];
 function isMgrOnly(){ return UI.role==="marketer" && UI.lvl==="manager"; }
 // 27.11.2026 (Нина): Ольга и Алтынай — крупные интеграции: всё как раньше + Блогеры, База ТЗ, Оплаты, Доставки (свои).
-function isLargeUser(){ return ["Ольга","Алтынай"].includes(UI.actorName); }
+function isLargeUser(){ return ["Ольга","Алтынай","Айгерим"].includes(UI.actorName); }
 // 27.11.2026 (Нина): руководство (Сауле, Мария, Константин) видит всё, но без Рабочего стола и без уведомлений от менеджеров.
 function isBoss(){ return UI.role==="marketer" && ["Сауле","Мария","Константин","Аяужан"].includes(UI.actorName); }
 // Чьи данные видит тимлид: себя и свою команду (null — без ограничений).
@@ -9545,7 +9545,7 @@ const CrmApi = {
   cutover: ()=> apiFetch("/api/crm/cutover", {method:"POST", headers:jsonHeaders, body:JSON.stringify({confirm:"ПЕРЕЕЗД"})}),
 };
 const CRM = { meta:null, list:null, loading:false, err:null, f:{q:"", status:"", who:"all", worked:"", sort:"updated", page:1}, pay:{status:"pending", data:null, loading:false, err:null} };
-const CRM_STAFF = ["Камила","Зарина","Марина","Сабрина","Надира","Мадина","Оксана","Анастасия","Ажар","Анеля","Сая","Нина","Сауле","Мария","Ольга","Алтынай","Сабина","Эльмира"];
+const CRM_STAFF = ["Камила","Зарина","Марина","Сабрина","Надира","Мадина","Оксана","Анастасия","Ажар","Анеля","Сая","Нина","Сауле","Мария","Ольга","Алтынай","Айгерим","Сабина","Эльмира"];
 function TALK_OR(prev){ return prev; }
 function crmIsNina(){ return UI.actorName==="Нина" && !!UI.canExport; }
 function crmCutover(){ return !!(CRM.meta && CRM.meta.cutover); }
