@@ -534,48 +534,62 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     res.sendFile(require('path').join(RC_DIR, req.params.f), (err) => { if (err && !res.headersSent) res.status(404).end(); });
   });
   const rcUpload = require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
-  app.post('/api/crm/payments/:id/receipt', requireAuth, rcUpload.single('file'), async (req, res) => {
-    if (!need(res)) return; if (!canExportReq(req)) return res.status(403).json({ error: 'Чеки прикрепляют Нина и Сая' });
-    if (!RC_DIR) return res.status(503).json({ error: 'Нет папки для файлов' });
-    const f = req.file; if (!f) return res.status(400).json({ error: 'Нет файла' });
-    const ext = (/pdf/i.test(f.mimetype) || /\.pdf$/i.test(f.originalname || '')) ? 'pdf' : /png/i.test(f.mimetype) ? 'png' : /webp/i.test(f.mimetype) ? 'webp' : /heic/i.test(f.mimetype) ? 'heic' : 'jpg';
-    if (!/^image\//.test(f.mimetype) && ext !== 'pdf') return res.status(400).json({ error: 'Нужна картинка или PDF' });
-    try {
-      const r = await pool.query('select id, status, data from crm.payments where id=$1 and not deleted', [req.params.id]); if (!r.rows[0]) return res.status(404).json({ error: 'Заявка не найдена' });
-      const fs = require('fs'); fs.mkdirSync(RC_DIR, { recursive: true });
-      const name = require('crypto').randomBytes(16).toString('hex') + '.' + ext; fs.writeFileSync(require('path').join(RC_DIR, name), f.buffer);
-      const base = String(env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || ('https://' + req.get('host'))).replace(/\/+$/, '');
-      const url = base + '/rc/' + name, d = r.rows[0].data || {};
-      d.receipts_video = (Array.isArray(d.receipts_video) ? d.receipts_video : []).concat({ url, name: String(f.originalname || '').slice(0, 120), at: new Date().toISOString(), by: req.session.name || '' });
-      d.updated_at = new Date().toISOString();
-      await pool.query('update crm.payments set data=$2, updated_at=now() where id=$1', [req.params.id, d]);
-      // уже оплачено и сообщение ушло (или в очереди) — чек догонит его
-      let queued = false; const st = getState() || {}; const e = (st.crmPaidQueue || []).find((x) => x.id === req.params.id);
-      if (e && r.rows[0].status === 'paid') { e.receipts = (e.receipts || []).concat(url); queued = true; if (persist) persist(); }
-      res.json({ ok: true, url, queued });
-    } catch (e) { res.status(500).json({ error: e.message }); }
+  // 30.11.2026 (Нина): чеки оплаты и скрины видео — одной логикой, по несколько файлов за раз, с удалением ошибочных.
+  // Прикрепляет менеджер своей заявки, тимлид — своей команды, Нина/Сая/руководство — любой.
+  // Чек оплаты блогер получит вместе с «оплачено» (или догонит, если уже оплачено); скрины видео блогеру не уходят.
+  const FILE_KIND = { pay: 'receipts_video', video: 'receipts_product' };
+  const fileExt = (f) => { const n = String(f.originalname || '').toLowerCase(), m = String(f.mimetype || '').toLowerCase();
+    if (/pdf/.test(m) || /\.pdf$/.test(n)) return 'pdf'; if (/png/.test(m) || /\.png$/.test(n)) return 'png'; if (/webp/.test(m) || /\.webp$/.test(n)) return 'webp';
+    if (/hei[cf]/.test(m) || /\.hei[cf]$/.test(n)) return 'heic'; if (/^image\//.test(m) || /\.(jpe?g|jfif)$/.test(n)) return 'jpg'; return null; };
+  async function payForFiles(req, res) {
+    if (!need(res)) return null; if (!canStaff(req) || req.session.readOnly) { res.status(403).json({ error: 'Нет доступа' }); return null; }
+    if (!RC_DIR) { res.status(503).json({ error: 'Нет папки для файлов' }); return null; }
+    const r = await pool.query('select id, status, manager, data from crm.payments where id=$1 and not deleted', [req.params.id]);
+    if (!r.rows[0]) { res.status(404).json({ error: 'Заявка не найдена' }); return null; }
+    const d = r.rows[0].data || {}, mgr = managerName(r.rows[0].manager) || d.manager_name_bb || null;
+    const sc = canExportReq(req) ? null : (req.app.locals.bbScopeNames ? req.app.locals.bbScopeNames(req) : [req.session.name]);
+    if (sc && !sc.includes(mgr)) { res.status(403).json({ error: 'Это заявка другого менеджера' }); return null; }
+    return r.rows[0];
+  }
+  const filesUpload = (req, res, next) => rcUpload.array('file', 10)(req, res, (err) => {
+    if (!err) return next();
+    res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Файл больше 15 МБ — сожмите или сделайте скрин' : err.code === 'LIMIT_UNEXPECTED_FILE' ? 'За раз — не больше 10 файлов' : 'Файл не загрузился: ' + err.message });
   });
-  // 30.11.2026 (Нина): «Чек видео» — скрины вышедшего видео, можно несколько (как в Blogger CRM).
-  // Прикрепляет менеджер своей заявки, тимлид — своей команды, Нина и руководство — любой. Блогеру не уходит.
-  app.post('/api/crm/payments/:id/video', requireAuth, rcUpload.array('file', 10), async (req, res) => {
-    if (!need(res)) return; if (!canStaff(req) || req.session.readOnly) return res.status(403).json({ error: 'Нет доступа' });
-    if (!RC_DIR) return res.status(503).json({ error: 'Нет папки для файлов' });
-    const files = (req.files || []).filter((f) => /^image\//.test(f.mimetype) || /pdf/i.test(f.mimetype) || /\.pdf$/i.test(f.originalname || ''));
-    if (!files.length) return res.status(400).json({ error: 'Нужны картинки (скрины) или PDF' });
+  async function addFiles(req, res, kind) {
     try {
-      const r = await pool.query('select id, manager, data from crm.payments where id=$1 and not deleted', [req.params.id]); if (!r.rows[0]) return res.status(404).json({ error: 'Заявка не найдена' });
-      const d = r.rows[0].data || {}, mgr = managerName(r.rows[0].manager) || d.manager_name_bb || null;
-      const sc = req.app.locals.bbScopeNames ? req.app.locals.bbScopeNames(req) : [req.session.name];
-      if (sc && !sc.includes(mgr)) return res.status(403).json({ error: 'Это заявка другого менеджера' });
+      const row = await payForFiles(req, res); if (!row) return;
+      const all = req.files || []; if (!all.length) return res.status(400).json({ error: 'Файл не выбран' });
+      const ok = all.filter((f) => fileExt(f)), bad = all.length - ok.length;
+      if (!ok.length) return res.status(400).json({ error: 'Нужны картинки (JPG, PNG, HEIC) или PDF' });
       const fs = require('fs'); fs.mkdirSync(RC_DIR, { recursive: true });
       const base = String(env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || ('https://' + req.get('host'))).replace(/\/+$/, '');
-      const add = files.map((f) => { const ext = (/pdf/i.test(f.mimetype) || /\.pdf$/i.test(f.originalname || '')) ? 'pdf' : /png/i.test(f.mimetype) ? 'png' : /webp/i.test(f.mimetype) ? 'webp' : /heic/i.test(f.mimetype) ? 'heic' : 'jpg';
-        const name = require('crypto').randomBytes(16).toString('hex') + '.' + ext; fs.writeFileSync(require('path').join(RC_DIR, name), f.buffer);
+      const add = ok.map((f) => { const name = require('crypto').randomBytes(16).toString('hex') + '.' + fileExt(f); fs.writeFileSync(require('path').join(RC_DIR, name), f.buffer);
         return { url: base + '/rc/' + name, name: String(f.originalname || '').slice(0, 120), at: new Date().toISOString(), by: req.session.name || '' }; });
-      d.receipts_product = (Array.isArray(d.receipts_product) ? d.receipts_product : []).concat(add).slice(-10);
+      const d = row.data || {}, key = FILE_KIND[kind];
+      d[key] = (Array.isArray(d[key]) ? d[key] : []).concat(add).slice(-10);
       d.updated_at = new Date().toISOString();
       await pool.query('update crm.payments set data=$2, updated_at=now() where id=$1', [req.params.id, d]);
-      res.json({ ok: true, added: add.length });
+      let queued = false;
+      if (kind === 'pay') { const st = getState() || {}; const e = (st.crmPaidQueue || []).find((x) => x.id === req.params.id);
+        if (e && row.status === 'paid') { e.receipts = (e.receipts || []).concat(add.map((x) => x.url)); queued = true; if (persist) persist(); } }
+      res.json({ ok: true, added: add.length, skipped: bad, queued, url: add[0] && add[0].url });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  }
+  app.post('/api/crm/payments/:id/receipt', requireAuth, filesUpload, (req, res) => addFiles(req, res, 'pay'));
+  app.post('/api/crm/payments/:id/video', requireAuth, filesUpload, (req, res) => addFiles(req, res, 'video'));
+  // убрать ошибочно прикреплённый файл (по ссылке); чек, который уже ушёл блогеру, в WhatsApp не отзывается
+  app.post('/api/crm/payments/:id/file-remove', requireAuth, require('express').json(), async (req, res) => {
+    try {
+      const row = await payForFiles(req, res); if (!row) return;
+      const key = FILE_KIND[String((req.body || {}).kind)] ; const url = String((req.body || {}).url || '');
+      if (!key || !url) return res.status(400).json({ error: 'Что убрать?' });
+      const d = row.data || {}; let n = 0;
+      for (const k of key === 'receipts_video' ? ['receipts_video', 'receipts'] : [key]) if (Array.isArray(d[k])) { const before = d[k].length; d[k] = d[k].filter((x) => !(x && x.url === url)); n += before - d[k].length; }
+      if (!n) return res.status(404).json({ error: 'Файл не найден' });
+      d.updated_at = new Date().toISOString();
+      await pool.query('update crm.payments set data=$2, updated_at=now() where id=$1', [req.params.id, d]);
+      const st = getState() || {}; const e = (st.crmPaidQueue || []).find((x) => x.id === req.params.id); if (e && Array.isArray(e.receipts)) { e.receipts = e.receipts.filter((u) => u !== url); if (persist) persist(); }
+      res.json({ ok: true });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
   app.get('/api/crm/payments', requireAuth, async (req, res) => {
