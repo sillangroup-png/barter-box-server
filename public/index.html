@@ -3831,7 +3831,7 @@ function ctrlRows(){
     if(pub(d)) r.out.push(d);
     if(Array.isArray(d.planHistory) && d.planHistory.length) r.moved.push(d);
     if(!pub(d) && pd && pd < today) r.late.push(d);
-    if(!pub(d) && !String(d.tz||"").trim()) r.notz.push(d);
+    if(!String(d.tz||"").trim() && !/отмен/i.test(String(d.problemStatus||""))) r.notz.push(d); // 30.11.2026 (Нина): и вышедшие тоже — пустых плашек ТЗ быть не должно
     if(pub(d) && !d.reelsLink && !d.tiktokVideoLink && !(Number(d.factReachStories)>0)) r.nolink.push(d);
     if(pub(d) && (Number(d.cost)||0)>0 && d.paymentStatus==="не оплачено") r.nopay.push(d); }
   const byId = new Map((DataManager.state.microInfluencerDeals||[]).map(d=> [d.id, d]));
@@ -10455,6 +10455,8 @@ function deskGaps(){
     // 27.11.2026 (Нина): тип «Доп. видео» — суммы нет и не будет
     ["Нет суммы", mine.filter(d=> !pub(d) && !(Number(d.cost)>0) && d.coopType!=="За товар" && !/доп/i.test(String(microCoopTypeOf(d)||d.coopType||"")) && !/доп/i.test(String(d.blogerName||"")+" "+String(d.conditions||"")) && !microBloggerDeals(d.blogerName).some(x=> x.id!==d.id && Number(x.cost)>0))],
     ["Товар не выбран", mine.filter(d=> !pub(d) && !String(d.product||"").trim())],
+    // 30.11.2026 (Нина): ТЗ должно быть выбрано у всех интеграций с ноября, и у вышедших тоже
+    ["Не выбрано ТЗ", mine.filter(d=> !String(d.tz||"").trim() && String(d.publishDate||d.plannedDate||"") >= "2026-11-01")],
     ["Нет телефона блогера", mine.filter(d=> !pub(d) && !String(d.phone||"").replace(/\D/g,""))],
   ].filter(g=> g[1].length);
 }
@@ -10819,7 +10821,7 @@ function wireTzBase(){
 function microQuickDefs(){
   const t = todayStr(), pub = d=> microDealPublished(d) || microPubDone(d), open = d=> !/отмен/i.test(String(d.problemStatus||""));
   return [
-    {k:"notz", t:"Нет ТЗ", f:d=> open(d) && !pub(d) && !String(d.tz||"").trim()},
+    {k:"notz", t:"Нет ТЗ", f:d=> open(d) && !String(d.tz||"").trim()}, // 30.11.2026: и вышедшие
     {k:"wait", t:"Ждём видео", f:d=> open(d) && !pub(d) && (videoStageOf(d)==="wait"||videoStageOf(d)==="revise"||videoStageOf(d)==="reshoot")},
     {k:"review", t:"Видео на проверке", f:d=> open(d) && !pub(d) && (videoStageOf(d)==="received"||videoStageOf(d)==="lead")},
     {k:"unpaid", t:"Оплата не подана", f:d=> pub(d) && (Number(d.cost)||0)>0 && d.paymentStatus==="не оплачено"},
