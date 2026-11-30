@@ -28,7 +28,11 @@ const LIST = [
   { login: "azhar", name: "Ажар", lvl: "manager" },
   { login: "olga", name: "Ольга", lvl: "large" },
   { login: "altynay", name: "Алтынай", lvl: "large" },
+  { login: "aigerim", name: "Айгерим", lvl: "large" }, // 30.11.2026: как Алтынай — в крупных только свои
 ];
+// 30.11.2026 (Нина): в крупных интеграциях видят и меняют только те, где они ответственные.
+const LARGE_OWN = new Set(["Алтынай", "Айгерим"]);
+function largeOwn(name) { return LARGE_OWN.has(String(name || "").trim()); }
 const LVL_BY_NAME = { "Нина": "admin", "Сая": "lead" };
 for (const u of LIST) LVL_BY_NAME[u.name] = u.lvl;
 function lvlOf(name) { return LVL_BY_NAME[name] || null; }
@@ -120,4 +124,4 @@ function createAccounts({ dataDir }) {
   return { ready, verify, hasPassword, invite, inviteUser, accept, setPassword, setDisabled, list };
 }
 
-module.exports = { createAccounts, lvlOf, teamOf, leadOf, scopeOf, TEAMS };
+module.exports = { createAccounts, lvlOf, teamOf, leadOf, scopeOf, largeOwn, TEAMS };

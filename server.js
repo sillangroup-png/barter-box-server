@@ -994,6 +994,9 @@ app.locals.bbScopeNames = bbScopeNames;
 app.locals.bbScope = (req)=>{ const sc = accountsMod.scopeOf(req.session && req.session.name); if(!sc) return ()=> true; const set = new Set(sc); return (d)=> set.has(String((d && d.responsible) || "").trim()); };
 app.get("/api/state", requireAuth, (req,res)=>{
   const n = req.session && req.session.name;
+  if(accountsMod.largeOwn(n)){ // Алтынай, Айгерим: в крупных — только свои
+    return res.json({...state, influencerDeals: (state.influencerDeals || []).filter(d=> String(d.responsible || "").trim() === n)});
+  }
   if(req.session && req.session.role === "marketer" && accountsMod.lvlOf(n) === "lead"){
     const set = new Set(accountsMod.scopeOf(n));
     return res.json({...state, microInfluencerDeals: (state.microInfluencerDeals || []).filter(d=> { const r = String(d.responsible || "").trim(); return !r || set.has(r); })});
@@ -1524,6 +1527,8 @@ app.post("/api/publications/import", requireAuth, (req,res)=>{
 app.post("/api/influencer-deals", requireAuth, (req,res)=>{
   const b = req.body || {};
   if(!b.blogerLogin) return res.status(400).json({error:"blogerLogin обязателен"});
+  const meOwn = req.session && accountsMod.largeOwn(req.session.name) ? req.session.name : null;
+  if(meOwn) b.responsible = meOwn;
   const deal = {
     id: nextId("influencerDeals"), blogerLogin: b.blogerLogin, platform: b.platform || PLATFORMS[0],
     product: b.product || "", plannedDate: b.plannedDate || "", publishedDate: b.publishedDate || "",
@@ -1559,7 +1564,10 @@ app.post("/api/influencer-deals", requireAuth, (req,res)=>{
 app.patch("/api/influencer-deals/:id", requireAuth, (req,res)=>{
   const d = state.influencerDeals.find(d=>d.id===+req.params.id);
   if(!d) return res.status(404).json({error:"not found"});
+  const meOwn = req.session && accountsMod.largeOwn(req.session.name) ? req.session.name : null;
+  if(meOwn && String(d.responsible || "").trim() !== meOwn) return res.status(403).json({error:"Это не ваша интеграция"});
   const body = Object.assign({}, req.body || {});
+  if(meOwn) delete body.responsible;
   if("instagramLink" in body) body.instagramLink = normalizeInstagramUrl(body.instagramLink);
   if("driveFolderLink" in body) body.driveFolderLink = normalizeLinkUrl(body.driveFolderLink);
   delete body.driveFolderAuto; // автоподбор ведёт только сервер
@@ -1571,6 +1579,8 @@ app.patch("/api/influencer-deals/:id", requireAuth, (req,res)=>{
 });
 app.delete("/api/influencer-deals/:id", requireAuth, (req,res)=>{
   const id = +req.params.id;
+  const meOwn = req.session && accountsMod.largeOwn(req.session.name) ? req.session.name : null;
+  if(meOwn){ const d = state.influencerDeals.find(d=>d.id===id); if(d && String(d.responsible || "").trim() !== meOwn) return res.status(403).json({error:"Это не ваша интеграция"}); }
   state.influencerDeals = state.influencerDeals.filter(d=>d.id!==id);
   persist();
   res.json({ok:true});
@@ -1582,6 +1592,8 @@ app.post("/api/influencer-deals/import", requireAuth, (req,res)=>{
   const {rows} = req.body || {};
   if(!Array.isArray(rows)) return res.status(400).json({error:"rows[] обязателен"});
   let added = 0, updated = 0, byId = 0, byLogin = 0;
+  const meOwn = req.session && accountsMod.largeOwn(req.session.name) ? req.session.name : null;
+  const pool = meOwn ? state.influencerDeals.filter(d=> String(d.responsible || "").trim() === meOwn) : state.influencerDeals;
   const has = (r, keys)=> keys.find(k=> Object.prototype.hasOwnProperty.call(r, k));
   const int = v=> parseInt(String(v||"").replace(/[\s\u00a0]/g,""), 10) || 0;
   const MAP = [
@@ -1606,15 +1618,16 @@ app.post("/api/influencer-deals/import", requireAuth, (req,res)=>{
   rows.forEach(r=>{
     const blogerLogin = String(r["блогер"] || r["blogger"] || r["логин"] || "").trim();
     const rowId = parseInt(r["id"] || r["ID"], 10);
-    let existing = rowId ? state.influencerDeals.find(d=>d.id===rowId) : null;
+    let existing = rowId ? pool.find(d=>d.id===rowId) : null;
     if(existing) byId++;
     if(!blogerLogin && !existing) return;
     const fields = {};
     for(const [f, keys, conv] of MAP){ const k = has(r, keys); if(k) fields[f] = conv(r[k]); }
     if(blogerLogin) fields.blogerLogin = blogerLogin;
+    if(meOwn) fields.responsible = meOwn;
     if(!existing && blogerLogin){
       const pd = fields.plannedDate || "", fd = fields.publishedDate || "";
-      const same = state.influencerDeals.filter(d=> key(d.blogerLogin)===key(blogerLogin) && ((pd && d.plannedDate===pd) || (fd && d.publishedDate===fd)));
+      const same = pool.filter(d=> key(d.blogerLogin)===key(blogerLogin) && ((pd && d.plannedDate===pd) || (fd && d.publishedDate===fd)));
       if(same.length===1){ existing = same[0]; byLogin++; }
     }
     // Папка с видео: трогаем, только если колонка есть в файле. Если в ячейке ссылка автоподбора — ручной её не делаем.
