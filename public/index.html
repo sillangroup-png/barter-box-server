@@ -3686,6 +3686,8 @@ const MGR_TABS = [{id:"desk",label:"Рабочий стол"},{id:"crmBloggers",
 function isMgrOnly(){ return UI.role==="marketer" && UI.lvl==="manager"; }
 // 27.11.2026 (Нина): Ольга и Алтынай — крупные интеграции: всё как раньше + Блогеры, База ТЗ, Оплаты, Доставки (свои).
 function isLargeUser(){ return ["Ольга","Алтынай","Айгерим"].includes(UI.actorName); }
+// 30.11.2026 (Нина): Алтынай — только «Интеграции крупные», «Планер блогеров» (свои) и «Блогеры» (свои; чужие — через поиск, без прайса).
+function isAltOnly(){ return UI.role==="marketer" && UI.actorName==="Алтынай"; }
 // 27.11.2026 (Нина): руководство (Сауле, Мария, Константин) видит всё, но без Рабочего стола и без уведомлений от менеджеров.
 function isBoss(){ return UI.role==="marketer" && ["Сауле","Мария","Константин","Аяужан"].includes(UI.actorName); }
 // Чьи данные видит тимлид: себя и свою команду (null — без ограничений).
@@ -3694,12 +3696,13 @@ function tabsForRole(){
   const t = tabsForRoleRaw().filter(x=> !(isBoss() && x.id==="desk"));
   if(UI.role==="marketer" && UI.actorName==="Нина") t.push({id:"accounts", label:"Учётки"});
   // 27.11.2026 (Нина): вкладка «Артикулы» — артикул Kaspi по ШК, подсказка менеджеру при выходе видео
-  if(UI.role==="marketer" || UI.role==="manager"){ const i = t.findIndex(x=> x.id==="tzBase"), at = {id:"articles", label:"Артикулы"}; if(i>=0) t.splice(i+1, 0, at); else t.push(at); }
+  if((UI.role==="marketer" || UI.role==="manager") && !isAltOnly()){ const i = t.findIndex(x=> x.id==="tzBase"), at = {id:"articles", label:"Артикулы"}; if(i>=0) t.splice(i+1, 0, at); else t.push(at); }
   if(t.length && !t.some(x=> x.id===UI.tab)) UI.tab = t[0].id;
   return t;
 }
 function tabsForRoleRaw(){
   const base = UI.role==="marketer" ? MARKETER_TABS : MANAGER_TABS;
+  if(isAltOnly()) return [{id:"influencerDeals",label:"Интеграции крупные"},{id:"microCalendar",label:"Планер блогеров"},{id:"crmBloggers",label:"Блогеры"}];
   if(isLargeUser()) return UI.role==="marketer" ? [base[0], {id:"crmBloggers",label:"Блогеры"}, {id:"tzBase",label:"База ТЗ"}, ...base.slice(1), {id:"crmPayments", label:"Оплаты"}, {id:"deliveryReq", label:"Доставки"}] : base;
   if(isMgrOnly()) return MGR_TABS.slice();
   // Руководство (Мария, Сауле, Константин) — только обычные вкладки, без Рабочего стола, команд и оплат (прототип X9).
@@ -10820,7 +10823,13 @@ function plnStatus(d){ const t = todayStr(), pub = microDealPublished(d) || micr
 function tplPlanner(){
   const t = todayStr(); if(!PLN.month) PLN.month = t.slice(0,7);
   PLN._prop = new Map(((DataManager.state.coord||{}).events||[]).filter(e=> !e.read && e.proposedDate && e.dealId).map(e=> [e.dealId, e.proposedDate])); if(plnOnlyOut()) PLN.mode = "out";
-  const all = (DataManager.state.microInfluencerDeals||[]).filter(d=> !/отмен/i.test(String(d.problemStatus||"")));
+  let all = (DataManager.state.microInfluencerDeals||[]).filter(d=> !/отмен/i.test(String(d.problemStatus||"")));
+  if(isAltOnly()){ // свои микро + свои крупные в том же виде
+    const me = UI.actorName;
+    all = all.filter(d=> d.responsible===me).concat((DataManager.state.influencerDeals||[]).filter(d=> d.responsible===me && d.status!=="Отменена").map(d=>({
+      id: -d.id, _large: true, blogerName: d.blogerLogin||"", instagramAccount: d.instagramLink||"", product: d.product||"", responsible: d.responsible,
+      plannedDate: d.plannedDate||"", publishDate: d.publishedDate||"", reelsLink: d.reelsLink||"", videoStatus: ["Опубликована","Закрыта","Оплачена"].includes(d.status) ? "опубликовано" : "" })));
+  }
   const mgrs = [...new Set(all.map(d=> d.responsible).filter(Boolean))].sort((a,b)=> a.localeCompare(b,"ru"));
   const prods = [...new Set(all.map(d=> d.product).filter(Boolean))].sort((a,b)=> a.localeCompare(b,"ru")).slice(0,200);
   let ds = all.filter(d=> plnDealDay(d, PLN.mode).startsWith(PLN.month));
@@ -10873,7 +10882,7 @@ function tplPlanner(){
     <div style="margin-top:12px">${gOrder.map(g=>{ const list = groups.get(g), op = PLN.open[g] ?? (g===UI.actorName || gOrder.length===1);
       const pc = (()=>{ const m3 = new Map(); for(const d of list) if(d.product) m3.set(d.product,(m3.get(d.product)||0)+1); return [...m3].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([p,n])=> escapeHtml(p)+(n>1?" "+n:"")).join(" · "); })();
       return `<div style="border:1px solid #F1E1E8;border-radius:12px;margin-bottom:8px;overflow:hidden"><button class="pln-grp" data-g="${escapeHtml(g)}" style="width:100%;display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 14px;background:#FFF9FB;border:0;cursor:pointer;font:inherit;text-align:left"><span>${op?"▾":"▸"} <b>${escapeHtml(g)} · ${list.length}</b>${g===UI.actorName?` <span class="pv-st s-a" style="height:18px">мои</span>`:""} <span class="mut" style="font-size:12px">${pc}</span></span><span style="font-size:12px">${list.filter(d=>plnStatus(d)==="ok").length?`<span style="color:#1E9E6A;font-weight:700">✓ ${list.filter(d=>plnStatus(d)==="ok").length}</span> `:""}${list.filter(d=>plnStatus(d)==="late").length?`<span style="color:#C42B45;font-weight:700">! ${list.filter(d=>plnStatus(d)==="late").length}</span>`:""}</span></button>
-        ${op ? list.map(d=>`<div style="display:grid;grid-template-columns:20px 200px minmax(0,1fr) 110px 200px auto;gap:10px;align-items:center;padding:8px 14px;border-top:1px solid #F8E9EF;font-size:12.5px">${ico[plnStatus(d)]}<b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(deskNick(d))}</b><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(d.product||"—")}</span><span class="mut">${escapeHtml((microCoopTypeOf(d)||"").replace("Платная интеграция","Платная")||"—")}</span><span class="mut">${escapeHtml(stTxt(d))}</span><button class="btn btn-sm" onclick="openMicroById(${d.id})">Открыть</button></div>`).join("") : ""}</div>`; }).join("") || `<div class="mut">В этот день никого — можно ставить новых.</div>`}</div>
+        ${op ? list.map(d=>`<div style="display:grid;grid-template-columns:20px 200px minmax(0,1fr) 110px 200px auto;gap:10px;align-items:center;padding:8px 14px;border-top:1px solid #F8E9EF;font-size:12.5px">${ico[plnStatus(d)]}<b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(deskNick(d))}</b><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(d.product||"—")}</span><span class="mut">${d._large ? "Крупная" : escapeHtml((microCoopTypeOf(d)||"").replace("Платная интеграция","Платная")||"—")}</span><span class="mut">${escapeHtml(stTxt(d))}</span>${d._large ? `<button class="btn btn-sm" onclick="UI.tab='influencerDeals';render()">Открыть</button>` : `<button class="btn btn-sm" onclick="openMicroById(${d.id})">Открыть</button>`}</div>`).join("") : ""}</div>`; }).join("") || `<div class="mut">В этот день никого — можно ставить новых.</div>`}</div>
     ${prodOfDay.length ? `<div style="margin-top:10px"><b style="font-size:13px">Товары на ${ddmmStr(PLN.day)}</b> <span class="mut" style="font-size:12px">сколько нужно на этот день — для доставки и склада</span><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${prodOfDay.map(([p,n])=>`<span class="pv-st s-m">${escapeHtml(p)} · ${n}</span>`).join("")}</div></div>` : ""}
     <div class="mut" style="font-size:11.5px;margin-top:10px">Перенести дату — в карточке блогера («Изменить» → «Выйдет»). Блогер сам предложил другую дату — подтверждение на Рабочем столе.</div>
   </div>` : `<div class="mut" style="margin-top:12px;font-size:12.5px">Нажмите на день — откроется список блогеров по менеджерам.</div>`}`;
