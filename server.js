@@ -995,7 +995,9 @@ app.locals.bbScope = (req)=>{ const sc = accountsMod.scopeOf(req.session && req.
 app.get("/api/state", requireAuth, (req,res)=>{
   const n = req.session && req.session.name;
   if(accountsMod.largeOwn(n)){ // Алтынай, Айгерим: в крупных — только свои
-    return res.json({...state, influencerDeals: (state.influencerDeals || []).filter(d=> String(d.responsible || "").trim() === n)});
+    const own = d=> String(d.responsible || "").trim() === n;
+    // 30.11.2026: Алтынай — только крупные и планер со своими; микро/средние других ей не отдаём.
+    return res.json({...state, influencerDeals: (state.influencerDeals || []).filter(own), ...(n === "Алтынай" ? {microInfluencerDeals: (state.microInfluencerDeals || []).filter(own)} : {})});
   }
   if(req.session && req.session.role === "marketer" && accountsMod.lvlOf(n) === "lead"){
     const set = new Set(accountsMod.scopeOf(n));

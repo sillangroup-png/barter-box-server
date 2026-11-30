@@ -14,6 +14,11 @@ const USER_NAMES = { kamila: 'Камила', madina: 'Мадина', zarina: 'З
   altynay: 'Алтынай', anastasiia: 'Анастасия', sabrina: 'Сабрина', nadira: 'Надира', aneljan1: 'Анеля', elmira1: 'Эльмира',
   ajar: 'Ажар', oxana: 'Оксана', sabina: 'Сабина', admin: 'Нина', marketing: 'Нина', grok_bot: 'бот' };
 const managerName = m => !m ? null : (m.startsWith('bb:') ? m.slice(3) : (USER_NAMES[m] || m));
+// 30.11.2026 (Нина): Алтынай в базе видит своих блогеров; чужих — только через поиск и без прайса (цены, CPV, оплаты).
+const OWN_ONLY = new Set(['Алтынай']);
+const ownOnly = s => !!(s && OWN_ONLY.has(s.name));
+const NO_PRICE = { reels: null, tiktok: null, both: null, stories: null };
+function hidePriceFor(s, v) { if (!ownOnly(s) || !v || v.manager === s.name) return v; return Object.assign(v, { price: { ...NO_PRICE }, cpv: { ...NO_PRICE }, priceHidden: true }); }
 
 // Статусы блогера (понятные слова, см. прототип «Статусы и даты»)
 const TALK = { new: 'Новый', contacted: 'Написали', replied: 'Ответили', considering: 'На рассмотрении' };
@@ -144,6 +149,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     let mgrNames = null;
     if (q.mine === '1') mgrNames = [session.name];
     else if (q.manager) mgrNames = [String(q.manager)];
+    if (ownOnly(session) && !q.q) mgrNames = [session.name]; // без поиска — только свои
     if (mgrNames) {
       const users = Object.keys(USER_NAMES).filter(u => mgrNames.includes(USER_NAMES[u]));
       if (mgrNames.includes('— без менеджера')) where.push('manager is null');
@@ -210,7 +216,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
         pool.query(`select id, data, status, manager, nick from crm.bloggers where ${w} order by ${orderOf(q)} limit ${limit} offset ${(page - 1) * limit}`, args),
         pool.query(`select count(*)::int n from crm.bloggers where ${w}`, args),
       ]);
-      res.json({ items: rows.rows.map(view), total: cnt.rows[0].n, page, limit });
+      res.json({ items: rows.rows.map(r => hidePriceFor(req.session, view(r))), total: cnt.rows[0].n, page, limit });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
@@ -258,7 +264,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     try {
       const r = await pool.query(`with d as (select nick from crm.bloggers where not deleted and nick is not null group by nick having count(*)>1 limit 500)
         select b.id, b.data, b.status, b.manager, b.nick from crm.bloggers b join d using (nick) where not b.deleted order by b.nick, b.data->>'created_at'`);
-      const groups = {}; for (const row of r.rows) (groups[row.nick] = groups[row.nick] || []).push(view(row));
+      const groups = {}; for (const row of r.rows) (groups[row.nick] = groups[row.nick] || []).push(hidePriceFor(req.session, view(row)));
       res.json(Object.entries(groups).map(([nick, items]) => ({ nick, items })));
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -279,6 +285,8 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
         name: p.data.payment_name || null, recipient: p.data.recipient_name || null, isIp: !!p.data.is_ip, createdAt: p.data.created_at || null }));
       b.log = log.rows;
       b.ipRequisites = r.rows[0].data.ip_requisites || null; // 27.11.2026: реквизиты ИП — только в карточке, не в списке
+      hidePriceFor(req.session, b);
+      if (b.priceHidden) { b.payments = []; b.ipRequisites = null; b.dealList = b.dealList.map(d => ({ ...d, cost: null, paymentStatus: '' })); }
       res.json(b);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -305,6 +313,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
       await client.query('BEGIN');
       const r = await client.query('select data, manager from crm.bloggers where id=$1 for update', [req.params.id]);
       if (!r.rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Блогер не найден' }); }
+      if (ownOnly(req.session) && managerName(r.rows[0].manager) !== req.session.name) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'Это блогер другого менеджера' }); }
       const b = r.rows[0].data; let manager = r.rows[0].manager; let statusChanged = false;
       if (body.status !== undefined) {
         const s = String(body.status);
@@ -782,11 +791,12 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     const id = String(req.query.bloggerId || '').trim(), nick = nickOk(req.query.nick || '') || '';
     if (!id && !nick) return res.json({ blogger: null, items: [] });
     try {
-      const b = await pool.query("select id, nick, data from crm.bloggers where not deleted and ((id = $1 and $1 <> '') or ($2 <> '' and (lower(nick) = $2 or lower(data->>'instagram_url') ~ ('instagram\\.com/' || $2 || '([/?#]|$)') or lower(data->>'tiktok_url') ~ ('@' || $2 || '([/?#]|$)')))) limit 5", [id, nick]);
+      const b = await pool.query("select id, nick, data, manager from crm.bloggers where not deleted and ((id = $1 and $1 <> '') or ($2 <> '' and (lower(nick) = $2 or lower(data->>'instagram_url') ~ ('instagram\\.com/' || $2 || '([/?#]|$)') or lower(data->>'tiktok_url') ~ ('@' || $2 || '([/?#]|$)')))) limit 5", [id, nick]);
       const ids = b.rows.map((x) => x.id); const bb = b.rows.find((x) => x.id === id) || b.rows[0] || null;
       const r = ids.length ? await pool.query("select id from crm.payments where not deleted and blogger_id = any($1) order by created_at desc nulls last limit 8", [ids]) : { rows: [] };
       const items = r.rows.length ? (await payRows(r.rows.map((x) => x.id))) : [];
       const dd = (bb && bb.data) || {};
+      if (bb && ownOnly(req.session) && managerName(bb.manager) !== req.session.name) return res.json({ blogger: { id: bb.id, nick: bb.nick || nickOf(dd.instagram_url), whatsapp: '', price: { ...NO_PRICE }, priceHidden: true }, items: [] });
       res.json({ blogger: bb ? { id: bb.id, nick: bb.nick || nickOf(dd.instagram_url), whatsapp: dd.blogger_whatsapp || '', price: { reels: num(dd.price_reels), tiktok: num(dd.price_tiktok), both: num(dd.price_both), stories: num(dd.price_stories) } } : null,
         items: items.map((p) => ({ createdAt: p.createdAt, status: p.status, statusLabel: p.statusLabel, amount: p.amount, amountVideo: p.amountVideo, amountProduct: p.amountProduct, recipient: p.recipient, iin: p.iin, kaspi: p.kaspi, isIp: p.isIp, name: p.name })) });
     } catch (e) { res.status(500).json({ error: e.message }); }
