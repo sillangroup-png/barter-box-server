@@ -9278,8 +9278,8 @@ function modalMicroDeal(existing, prefill){
       <div class="field"><label>Статус видео</label><select id="mm-video-status">${MICRO_VIDEO_STATUSES.map(st=>`<option ${st===d.videoStatus?'selected':''}>${st}</option>`).join("")}</select></div>
       <div class="field"><label>ТЗ</label>${microTzCell(Object.assign({}, d, {id: d.id||0})).replace('class="micro-tz-select"','id="mm-tz"').replace(/style="max-width:190px;font-size:12px"/,'')}</div>
       <div class="field"><label>Язык видео</label><select id="mm-video-lang"><option value="">— не указан —</option>${MICRO_VIDEO_LANGS.map(st=>`<option ${st===microVideoLang(d)?'selected':''}>${st}</option>`).join("")}</select></div>
-      <div class="field"><label>Плановая дата</label><input id="mm-planned-date" type="date" value="${d.plannedDate||''}"></div>
-      <div class="field"><label>Дата выхода</label><input id="mm-publish-date" type="date" value="${d.publishDate||''}"></div>
+      <div class="field"><label>Плановая дата</label><div style="display:flex;gap:4px"><input id="mm-planned-date" type="date" value="${d.plannedDate||''}" style="flex:1;min-width:0"><button type="button" class="btn btn-sm" title="Очистить дату" onclick="document.getElementById('mm-planned-date').value=''">×</button></div></div>
+      <div class="field"><label>Дата выхода</label><div style="display:flex;gap:4px"><input id="mm-publish-date" type="date" value="${d.publishDate||''}" style="flex:1;min-width:0"><button type="button" class="btn btn-sm" title="Очистить дату — видео ещё не вышло" onclick="document.getElementById('mm-publish-date').value=''">×</button></div></div>
       ${d.id && DataManager.state.automationFlow ? `<div class="field"><a class="btn btn-ghost btn-sm" href="/flow/?lifecycle=${encodeURIComponent(d.id)}" target="_blank" rel="noopener">Доставка и сроки +2 / +4 ↗</a></div>` : ""}
     </div>
     <div class="form-row">
@@ -10817,6 +10817,15 @@ function microQuickDefs(){
 }
 // ===== Планер блогеров по прототипу X17 (23.11.2026): месяц по дням, «по выходу» / «по договорённости», список дня по менеджерам =====
 const PLN = { month: "", mode: "out", who: "all", mgr: "", prod: "", day: "", dayF: "all", open: {} };
+// 30.11.2026 (Нина): в планере — «＋ Интеграция» (микро/средние, на выбранный день) и × удалить интеграцию.
+function plnCanAdd(){ return !UI.readOnly && !isAltOnly(); }
+function plnCanDel(d){ return !UI.readOnly && !!d && !d._large && (d.responsible===UI.actorName || crmIsLeadName()); }
+function plnAdd(day){ modalMicroDeal(null, {responsible: microDefaultResponsible(), plannedDate: day || ""}); }
+async function plnDel(id){
+  const d = (DataManager.state.microInfluencerDeals||[]).find(x=> x.id===id); if(!d) return;
+  if(!confirm(`Удалить интеграцию ${deskNick(d)} · ${d.product||"без товара"}${d.plannedDate?" · "+ddmmStr(d.plannedDate):""}?`)) return;
+  try{ await Api.deleteMicroDeal(id); await DataManager.refresh(); toast("Интеграция удалена"); render(); }catch(e){ toast("Не удалось удалить: " + e.message, true); }
+}
 function plnOnlyOut(){ return true; /* 23.11.2026: пока только по дате выхода, без «+2 дня» */ }
 function plnDealDay(d, mode){ return mode==="agreed" ? microVideoDue(d) : String(d.publishDate || d.plannedDate || "").slice(0,10); }
 function plnStatus(d){ const t = todayStr(), pub = microDealPublished(d) || microPubDone(d); if(pub) return "ok"; if((PLN._prop && PLN._prop.has(d.id)) || d.vmoved) return "move"; if(d.plannedDate && String(d.plannedDate) < t) return "late"; return "wait"; }
@@ -10865,6 +10874,7 @@ function tplPlanner(){
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
     <button class="btn btn-sm pln-nav" data-s="-1">‹</button><b style="min-width:130px;text-align:center;text-transform:capitalize">${monthTitle}</b><button class="btn btn-sm pln-nav" data-s="1">›</button>
+    ${plnCanAdd() ? `<button class="btn btn-primary btn-sm" onclick="plnAdd('${PLN.day||""}')" title="Новая интеграция микро/средние${PLN.day?" на "+ddmmStr(PLN.day):""}">＋ Интеграция${PLN.day?" на "+ddmmStr(PLN.day):""}</button>` : ""}
     ${plnOnlyOut() ? "" : `<span style="width:10px"></span>${chip("pln-mode","out","По выходу",PLN.mode==="out")}${chip("pln-mode","agreed","По договорённости",PLN.mode==="agreed")}`}
     <span style="width:10px"></span>${chip("pln-who","mine","Мои",PLN.who==="mine")}${chip("pln-who","all","Все",PLN.who==="all")}
     <select class="pv-inp" id="pln-mgr"><option value="">Все менеджеры</option>${mgrs.map(n=>`<option ${PLN.mgr===n?"selected":""}>${escapeHtml(n)}</option>`).join("")}</select>
@@ -10882,7 +10892,7 @@ function tplPlanner(){
     <div style="margin-top:12px">${gOrder.map(g=>{ const list = groups.get(g), op = PLN.open[g] ?? (g===UI.actorName || gOrder.length===1);
       const pc = (()=>{ const m3 = new Map(); for(const d of list) if(d.product) m3.set(d.product,(m3.get(d.product)||0)+1); return [...m3].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([p,n])=> escapeHtml(p)+(n>1?" "+n:"")).join(" · "); })();
       return `<div style="border:1px solid #F1E1E8;border-radius:12px;margin-bottom:8px;overflow:hidden"><button class="pln-grp" data-g="${escapeHtml(g)}" style="width:100%;display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 14px;background:#FFF9FB;border:0;cursor:pointer;font:inherit;text-align:left"><span>${op?"▾":"▸"} <b>${escapeHtml(g)} · ${list.length}</b>${g===UI.actorName?` <span class="pv-st s-a" style="height:18px">мои</span>`:""} <span class="mut" style="font-size:12px">${pc}</span></span><span style="font-size:12px">${list.filter(d=>plnStatus(d)==="ok").length?`<span style="color:#1E9E6A;font-weight:700">✓ ${list.filter(d=>plnStatus(d)==="ok").length}</span> `:""}${list.filter(d=>plnStatus(d)==="late").length?`<span style="color:#C42B45;font-weight:700">! ${list.filter(d=>plnStatus(d)==="late").length}</span>`:""}</span></button>
-        ${op ? list.map(d=>`<div style="display:grid;grid-template-columns:20px 200px minmax(0,1fr) 110px 200px auto;gap:10px;align-items:center;padding:8px 14px;border-top:1px solid #F8E9EF;font-size:12.5px">${ico[plnStatus(d)]}<b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(deskNick(d))}</b><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(d.product||"—")}</span><span class="mut">${d._large ? "Крупная" : escapeHtml((microCoopTypeOf(d)||"").replace("Платная интеграция","Платная")||"—")}</span><span class="mut">${escapeHtml(stTxt(d))}</span>${d._large ? `<button class="btn btn-sm" onclick="UI.tab='influencerDeals';render()">Открыть</button>` : `<button class="btn btn-sm" onclick="openMicroById(${d.id})">Открыть</button>`}</div>`).join("") : ""}</div>`; }).join("") || `<div class="mut">В этот день никого — можно ставить новых.</div>`}</div>
+        ${op ? list.map(d=>`<div style="display:grid;grid-template-columns:20px 200px minmax(0,1fr) 110px 200px auto;gap:10px;align-items:center;padding:8px 14px;border-top:1px solid #F8E9EF;font-size:12.5px">${ico[plnStatus(d)]}<b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(deskNick(d))}</b><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(d.product||"—")}</span><span class="mut">${d._large ? "Крупная" : escapeHtml((microCoopTypeOf(d)||"").replace("Платная интеграция","Платная")||"—")}</span><span class="mut">${escapeHtml(stTxt(d))}</span>${d._large ? `<button class="btn btn-sm" onclick="UI.tab='influencerDeals';render()">Открыть</button>` : `<span style="display:flex;gap:4px"><button class="btn btn-sm" onclick="openMicroById(${d.id})">Открыть</button>${plnCanDel(d) ? `<button class="btn btn-sm" title="Удалить интеграцию" style="color:var(--bad)" onclick="plnDel(${d.id})">×</button>` : ""}</span>`}</div>`).join("") : ""}</div>`; }).join("") || `<div class="mut">В этот день никого — можно ставить новых.</div>`}</div>
     ${prodOfDay.length ? `<div style="margin-top:10px"><b style="font-size:13px">Товары на ${ddmmStr(PLN.day)}</b> <span class="mut" style="font-size:12px">сколько нужно на этот день — для доставки и склада</span><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${prodOfDay.map(([p,n])=>`<span class="pv-st s-m">${escapeHtml(p)} · ${n}</span>`).join("")}</div></div>` : ""}
     <div class="mut" style="font-size:11.5px;margin-top:10px">Перенести дату — в карточке блогера («Изменить» → «Выйдет»). Блогер сам предложил другую дату — подтверждение на Рабочем столе.</div>
   </div>` : `<div class="mut" style="margin-top:12px;font-size:12.5px">Нажмите на день — откроется список блогеров по менеджерам.</div>`}`;
