@@ -10008,6 +10008,10 @@ const PAY_CLS = {pending:"s-w", submitted:"s-blue", paid:"s-ok", rejected:"s-m",
 // 25.11.2026: чеки из CRM (Cloudinary) — маленькие превью, по клику открывается оригинал
 const payThumb = u=> String(u).replace("/image/upload/", "/image/upload/c_fill,w_88,h_88,q_auto,f_auto/");
 const payChk = a=> (a&&a.length) ? `<div style="display:flex;gap:4px;flex-wrap:wrap;max-width:136px">${a.map(u=> /\.pdf(\?|$)/i.test(u) ? `<a href="${escapeHtml(u)}" target="_blank" rel="noopener" title="Открыть чек (PDF)" style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid #F1E1E8;border-radius:6px">📄</a>` : `<a href="${escapeHtml(u)}" target="_blank" rel="noopener" title="Открыть чек"><img src="${escapeHtml(/res\.cloudinary\.com/.test(u)?payThumb(u):u)}" loading="lazy" alt="чек" style="width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid #F1E1E8;display:block"></a>`).join("")}</div>` : `<span class="mut">—</span>`;
+// 30.11.2026 (Нина): ник в «Оплатах» — ссылка на аккаунт блогера.
+const payNickLink = p=>{ const t = p.blogger ? (/^[\w.]+$/.test(p.blogger)?"@"+p.blogger:p.blogger) : "—";
+  const u = /^https?:\/\//i.test(p.bloggerInstagram||"") ? p.bloggerInstagram : (p.blogger && /^@?[\w.]+$/.test(p.blogger) ? "https://instagram.com/"+p.blogger.replace(/^@/,"") : "");
+  return u ? `<a href="${escapeHtml(u)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-decoration-color:#E7B8CB" title="Открыть аккаунт">${escapeHtml(t)}</a>` : escapeHtml(t); };
 const payMask = (s, keep)=>{ const v = String(s||""); return v.length > 8 ? v.slice(0,4)+" •••• "+v.slice(-(keep||4)) : (v || "—"); };
 crmPayLoad = async function(){ CRM.pay.loading = true; CRM.pay.err = null; CRM.pay.who = myWho(); crmRepaint();
   try{ if(!CRM.meta) CRM.meta = await CrmApi.meta(); CRM.pay.data = crmIsNina() ? await CrmApi.payments("all") : await apiFetch("/api/crm/payments/mine"); }catch(e){ CRM.pay.err = e.message; }
@@ -10027,7 +10031,7 @@ function tplCrmPayments(){
   const imp = PAY.imp;
   const row = p=> `<tr>
     <td><input type="checkbox" class="pay-sel" data-id="${escapeHtml(p.id)}" ${PAY.sel.has(p.id)?"checked":""}></td>
-    <td class="mut">${crmDate(p.createdAt)}</td><td>${escapeHtml(p.manager||"—")}</td><td><b>${escapeHtml(p.blogger ? (/^[\w.]+$/.test(p.blogger)?"@"+p.blogger:p.blogger) : "—")}</b></td>
+    <td class="mut">${crmDate(p.createdAt)}</td><td>${escapeHtml(p.manager||"—")}</td><td><b>${payNickLink(p)}</b></td>
     <td>${escapeHtml(p.recipient||"—")}${p.isIp?` <span class="pv-st s-a" style="height:18px">ИП</span>`:""}</td><td class="mut" title="${escapeHtml(p.iin||"")}">${escapeHtml(payMask(p.iin))}</td><td class="mut" title="${escapeHtml(p.kaspi||"")}">${escapeHtml(payMask(p.kaspi))}</td>
     <td style="text-align:right">${p.amountVideo?fmtNum(p.amountVideo):"—"}</td><td style="text-align:right">${p.amountProduct?fmtNum(p.amountProduct):"—"}</td><td style="text-align:right"><b>${fmtNum(p.amount)} ₸</b></td>
     <td><span class="pv-st ${PAY_CLS[p.status]||"s-m"}">${escapeHtml(PAY_LABEL[p.status]||p.status)}</span></td>
