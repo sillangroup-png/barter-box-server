@@ -89,7 +89,22 @@ function createClient({getState,persist,fetchImpl=fetch,env=process.env}){
   const bridge=async(p,body)=>{const base=String(env.BLOGERY_REQUESTS_URL||'').replace(/\/+$/,'');if(!base||(env.BLOGERY_BRIDGE_SECRET||'').length<32)throw Error('Связь с Blogery Audit не настроена');
    const r=await fetchImpl(new URL(base+p),{method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),headers:{Authorization:'Bearer '+env.BLOGERY_BRIDGE_SECRET,'Content-Type':'application/json'},body:JSON.stringify(body||{})});
    const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||('Blogery Audit: '+r.status));return j;};
-  app.get('/api/automation/brief-unlinked',requireAuth,staff,async(req,res)=>{try{res.json(await bridge('/review',{}));}catch(e){res.status(502).json({error:e.message,items:[]})}});
+  // 01.12.2026 (Нина): ТЗ без заявки утверждают/отклоняют как есть, без привязки к интеграции. Решение храним здесь (automationFlow.unlinkedDecisions).
+  const UA={aneljan:'Анеля',anelya:'Анеля',anelia:'Анеля',anel:'Анеля',saule:'Сауле',saya:'Сая',nadira:'Надира',anastasia:'Анастасия',oksana:'Оксана',sabrina:'Сабрина',kamila:'Камила',zarina:'Зарина',marina:'Марина',madina:'Мадина',nina:'Нина',azhar:'Ажар'};
+  const ULEAD=['aneljan','anelya','anelia','anel','saya','saule'];
+  const {briefLeadOf}=require('./brief-delivery');
+  const uApprover=a=>{a=String(a||'').toLowerCase();return ULEAD.includes(a)?'Сауле':briefLeadOf(UA[a]||a);};
+  const uDec=()=>{const af=getState().automationFlow;return af.unlinkedDecisions||(af.unlinkedDecisions={});};
+  app.get('/api/automation/brief-unlinked',requireAuth,staff,async(req,res)=>{try{const j=await bridge('/review',{});const dec=uDec();
+   res.json({...j,items:(j.items||[]).filter(u=>!(dec[u.briefId]&&dec[u.briefId].status==='rejected')).map(u=>({...u,approver:uApprover(u.author),decision:dec[u.briefId]||null}))});}catch(e){res.status(502).json({error:e.message,items:[]})}});
+  app.post('/api/automation/brief-unlinked-decide',requireAuth,staff,async(req,res)=>{try{
+   const briefId=String(req.body?.briefId||''),d=String(req.body?.decision||'');if(!/^[0-9a-f-]{36}$/.test(briefId)||!['approve','reject'].includes(d))return res.status(400).json({error:'Нужны briefId и решение'});
+   let actor=req.session.name||'';try{actor=req.session.name||decodeURIComponent(req.headers['x-actor']||'')||actor}catch{}
+   const j=await bridge('/review',{});const u=(j.items||[]).find(x=>x.briefId===briefId);if(!u)return res.status(404).json({error:'ТЗ не найдено'});
+   const ap=uApprover(u.author);if(!['Нина','Сауле'].includes(actor)&&actor!==ap)return res.status(403).json({error:'Утверждает '+ap});
+   const rec={status:d==='approve'?'approved':'rejected',by:actor,at:new Date().toISOString()};uDec()[briefId]=rec;
+   const af=getState().automationFlow;(af.events||(af.events=[])).push({id:crypto.randomUUID(),at:rec.at,actor,action:'brief.unlinked.'+rec.status,briefId,handle:u.handle});
+   persist();res.json({ok:true,decision:rec});}catch(e){res.status(400).json({error:e.message})}});
   app.post('/api/automation/brief-attach',requireAuth,staff,async(req,res)=>{try{
    const briefId=String(req.body?.briefId||''),iid=String(req.body?.integrationId||'');const {large,deal}=findDeal(iid);if(!deal)return res.status(404).json({error:'Интеграция не найдена'});
    const out=await bridge('/attach',{briefId,integrationId:(large?'L':'')+String(deal.id),manager:deal.responsible||'',plannedDate:deal.plannedDate||'',format:large?(deal.platform||''):(deal.contentFormat||'')});
