@@ -10652,15 +10652,19 @@ const TZB = { data:null, loading:false, err:null, f:"all", prod:"", who:"" };
 // кто утверждает: тимлид группы менеджера интеграции (MICRO_RESPONSIBLE_GROUPS), Нина и Сауле — любые
 const TZB_ALL = ["Нина","Сауле"];
 const tzbLeadOf = d=>{ const n = String(d&&d.responsible||"").trim(); for(const g of MICRO_RESPONSIBLE_GROUPS){ if(g.lead===n || g.members.includes(n)) return g.lead; } return "Нина"; };
-const tzbCanApprove = d=> TZB_ALL.includes(UI.actorName) || UI.actorName===tzbLeadOf(d);
-const tzbFrom = v=>{ const m = String(v.approvedBy||"").match(/Claude\s*·\s*(.+)$/i); return m ? "от "+m[1].trim()+" через Claude, ждёт проверки" : String(v.approvedBy||""); };
+// 01.12.2026 (Нина): ТЗ из Claude от Анели, Саи или Сауле утверждает Сауле
+const TZB_LEAD_AUTHORS = ["aneljan","anelya","anelia","anel","saya","saule"];
+const tzbClaudeAuthor = v=>{ const m = String(v&&v.approvedBy||"").match(/Claude\s*·\s*(.+)$/i); return m ? m[1].trim().toLowerCase() : ""; };
+const tzbApprover = (d, v)=> v && TZB_LEAD_AUTHORS.includes(tzbClaudeAuthor(v)) ? "Сауле" : tzbLeadOf(d);
+const tzbCanApprove = (d, v)=> TZB_ALL.includes(UI.actorName) || UI.actorName===tzbApprover(d, v);
+const tzbFrom = v=>{ const m = String(v.approvedBy||"").match(/Claude\s*·\s*(.+)$/i); return m ? "от "+tzbAuthor(m[1].trim())+" через Claude, ждёт проверки" : String(v.approvedBy||""); };
 const tzbNeedsLead = v=> /^(на проверке|Claude)/i.test(String(v&&v.approvedBy||"")) && !(v&&v.leadApprovedBy);
 async function tzbLoad(){ TZB.loading = true; try{ TZB.data = await apiFetch("/api/automation/brief-requests"); TZB.err = null; }catch(e){ TZB.err = e.message; TZB.data = {requests:[], sent:[]}; }
   try{ TZB.unl = ((await apiFetch("/api/automation/brief-unlinked")) || {}).items || []; }catch(e){ TZB.unl = []; }
   { const me = UI.actorName, sc = bbScopeNames() || ((isMgrOnly() || isLargeUser()) && me ? [me] : null); // ТЗ на рассмотрении — только своё / своей команды
     if(sc) TZB.unl = TZB.unl.filter(u=> sc.includes(tzbAuthor(u.author)) || tzbCands(u.handle).some(d=> sc.includes(String(d.responsible||"").trim()))); } TZB.loading = false; if(UI.tab==="tzBase") render(); }
 // 27.11.2026 (Нина): ТЗ из Claude без интеграции — «на рассмотрении» по блогеру; менеджер выбирает интеграцию и привязывает
-const TZB_AUTHOR = {nadira:"Надира", anastasia:"Анастасия", saya:"Сая", oksana:"Оксана", sabrina:"Сабрина", kamila:"Камила", zarina:"Зарина", marina:"Марина", madina:"Мадина", nina:"Нина", anelya:"Анеля", anelia:"Анеля", azhar:"Ажар", saule:"Сауле"};
+const TZB_AUTHOR = {aneljan:"Анеля", saule:"Сауле", nadira:"Надира", anastasia:"Анастасия", saya:"Сая", oksana:"Оксана", sabrina:"Сабрина", kamila:"Камила", zarina:"Зарина", marina:"Марина", madina:"Мадина", nina:"Нина", anelya:"Анеля", anelia:"Анеля", azhar:"Ажар", saule:"Сауле"};
 const tzbAuthor = a=> TZB_AUTHOR[String(a||"").toLowerCase()] || String(a||"—");
 const tzbH = v=>{ let s = String(v||"").trim().toLowerCase(); if(s.includes("instagram.com/")) s = s.split("instagram.com/")[1].split(/[/?#]/)[0]; if(s.includes("tiktok.com/")) s = s.split("tiktok.com/")[1].split(/[/?#]/)[0]; return s.replace(/^@/,"").replace(/\s+.*$/,""); };
 function tzbCands(handle){ const h = tzbH(handle); if(!h) return [];
@@ -10720,14 +10724,17 @@ function tplTzBase(){
       : `<div class="mut" style="padding:12px 16px">Запросов нет</div>`}
   </div>
   <div class="panel" style="padding:0;margin-bottom:14px;overflow:hidden">
-    <div style="padding:14px 16px"><b style="font-size:15px">На рассмотрении · ${reviewWait.length + unl.length}</b> <span class="mut" style="font-size:12px">ТЗ от Claude ждут тимлида менеджера (Нина, Сая, Анеля; Нина и Сауле — любые) — откройте PDF и нажмите «Утвердить»</span></div>
+    <div style="padding:14px 16px"><b style="font-size:15px">На рассмотрении · ${reviewWait.length}</b> <span class="mut" style="font-size:12px">ТЗ от Claude ждут тимлида менеджера (Нина, Сая, Анеля; Нина и Сауле — любые) — откройте PDF и нажмите «Утвердить»</span></div>
     ${reviewWait.length ? reviewWait.map(({d,v})=> row(`<div>${nick(d)}</div><span>${escapeHtml(d.responsible||"—")}</span><span><span class="pv-st s-w">На рассмотрении</span></span><span class="mut">«${escapeHtml(v.title||"ТЗ")}» · <span style="color:#B7791F;font-weight:700">${escapeHtml(tzbFrom(v))}</span></span>`,
-        `${v.files && v.files.pdf ? `<a class="btn btn-sm" target="_blank" rel="noopener" href="${escapeHtml(v.files.pdf)}">Открыть</a>` : ""}${tzbCanApprove(d) ? `<button class="btn btn-sm btn-primary tzb-approve" data-id="${d.id}" data-v="${escapeHtml(v.versionId)}">Утвердить</button><button class="btn btn-sm tzb-reject" data-id="${d.id}" data-v="${escapeHtml(v.versionId)}" data-t="${escapeHtml(v.title||"ТЗ")}" style="color:var(--bad)" title="Не подходит — ТЗ уберётся из интеграции, менеджер запросит новое">Отклонить</button>` : `<span class="pv-st s-w">ждёт: ${escapeHtml(tzbLeadOf(d))}</span>`}`)).join("")
-      : (unl.length ? "" : `<div class="mut" style="padding:0 16px 14px">Пусто</div>`)}
+        `${v.files && v.files.pdf ? `<a class="btn btn-sm" target="_blank" rel="noopener" href="${escapeHtml(v.files.pdf)}">Открыть</a>` : ""}${tzbCanApprove(d, v) ? `<button class="btn btn-sm btn-primary tzb-approve" data-id="${d.id}" data-v="${escapeHtml(v.versionId)}">Утвердить</button><button class="btn btn-sm tzb-reject" data-id="${d.id}" data-v="${escapeHtml(v.versionId)}" data-t="${escapeHtml(v.title||"ТЗ")}" style="color:var(--bad)" title="Не подходит — ТЗ уберётся из интеграции, менеджер запросит новое">Отклонить</button>` : `<span class="pv-st s-w">ждёт: ${escapeHtml(tzbApprover(d, v))}</span>`}`)).join("")
+      : `<div class="mut" style="padding:0 16px 14px">Пусто</div>`}
+  </div>
+  ${unl.length ? `<div class="panel" style="padding:0;margin-bottom:14px;overflow:hidden">
+    <div style="padding:14px 16px"><b style="font-size:15px">ТЗ без заявки · ${unl.length}</b> <span class="mut" style="font-size:12px">Claude прислал ТЗ, но по блогеру не было «Запросить персональное ТЗ» — это не рассмотрение. Если ТЗ нужно — привяжите к интеграции, тогда оно уйдёт на рассмотрение</span></div>
     ${unl.map(u=>{ const c = tzbCands(u.handle), mgr = tzbAuthor(u.author);
       return row(`<div><a href="https://www.instagram.com/${escapeHtml(tzbH(u.handle))}/" target="_blank" rel="noopener" style="font-weight:800;color:#2B2228">@${escapeHtml(tzbH(u.handle))}</a> <span class="mut">· ${escapeHtml(String(u.product||"").slice(0,30))}</span></div><span>${escapeHtml(mgr)}</span><span><span class="pv-st s-w">Без интеграции</span></span><span class="mut">${u.hook?"«"+escapeHtml(String(u.hook).slice(0,70))+"» · ":""}<span style="color:#B7791F;font-weight:700">от ${escapeHtml(mgr)} через Claude ${u.createdAt?"· "+new Date(u.createdAt).toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}):""}</span></span>`,
         `<button class="btn btn-sm tzb-utext" data-b="${escapeHtml(u.briefId)}">Текст</button>${UI.readOnly ? "" : c.length ? `<select class="tzb-uint" data-b="${escapeHtml(u.briefId)}" style="max-width:230px">${c.map(d=> `<option value="${d.id}">№${d.id} · ${escapeHtml(String(d.product||"товар?").slice(0,22))} · ${d.plannedDate?ddmmStr(d.plannedDate):"без даты"} · ${escapeHtml(d.responsible||"—")}${microDealPublished(d)?" · вышло":""}</option>`).join("")}</select><button class="btn btn-sm btn-primary tzb-uattach" data-b="${escapeHtml(u.briefId)}">Привязать</button>` : `<span class="mut" style="font-size:11.5px">интеграции с этим блогером нет — заведите её</span>`}`); }).join("")}
-  </div>
+  </div>` : ""}
   <div class="panel" style="padding:0;margin-bottom:14px;overflow:hidden">
     <div style="padding:14px 16px"><b style="font-size:15px">Утверждено · ${reviewOk.length}</b> <span class="mut" style="font-size:12px">ждёт отправки — «Отправить блогеру», дальше уходит в WhatsApp само</span></div>
     ${reviewOk.length ? reviewOk.map(({d,v})=> row(`<div>${nick(d)}</div><span>${escapeHtml(d.responsible||"—")}</span><span><span class="pv-st s-ok">Утверждено</span></span><span class="mut">«${escapeHtml(v.title||"ТЗ")}»${v.leadApprovedBy?` · утвердил(а) ${escapeHtml(v.leadApprovedBy)}${/^Claude/i.test(String(v.approvedBy||""))?` · ${escapeHtml(tzbFrom(v).replace(/, ждёт проверки$/,""))}`:""}`:v.approvedBy?` · утвердил(а) ${escapeHtml(v.approvedBy)}`:""}</span>`,
