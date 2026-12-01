@@ -331,7 +331,7 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
   // ChatApp (20.11.2026): блогерам менеджеров из CHATAPP_MANAGERS пишем со второго номера (ChatApp), остальным — Wazzup.
   // Менеджер определяется по номеру получателя: интеграция с этим телефоном → ответственный. Тимлидам (согласование) — Wazzup.
   const chatapp = require("./chatapp").createChatApp({});
-  const CHATAPP_MANAGERS_DEFAULT = "Анастасия, Надира, Сабрина, Оксана, Сая, Анеля";
+  const CHATAPP_MANAGERS_DEFAULT = "Анастасия, Надира, Сабрина, Оксана, Сая, Анеля, Ажар"; // 01.12.2026: блогерам Ажар пишет Анеля со своего номера
   const chatappManagers = () => String(process.env.CHATAPP_MANAGERS || CHATAPP_MANAGERS_DEFAULT).split(/[,;]+/).map((x) => personKey(x)).filter(Boolean);
   function chatappFor(phone) {
     if (!chatapp.configured()) return null;
