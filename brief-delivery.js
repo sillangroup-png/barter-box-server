@@ -6,7 +6,11 @@ const BRIEF_GROUPS={'Нина':['Мадина','Марина','Зарина','К
 const BRIEF_ALL=['Нина','Сауле'];
 const BRIEF_LEADS=[...new Set([...Object.keys(BRIEF_GROUPS),...BRIEF_ALL])];
 const briefLeadOf=resp=>{const n=String(resp||'').trim();if(BRIEF_GROUPS[n])return n;for(const [l,m] of Object.entries(BRIEF_GROUPS))if(m.includes(n))return l;return 'Нина';};
-const canApprove=(actor,deal)=>BRIEF_ALL.includes(actor)||actor===briefLeadOf(deal&&deal.responsible);
+// 01.12.2026 (Нина): ТЗ, которые через Claude прислали Анеля, Сая или Сауле, утверждает Сауле (Нина — любые)
+const LEAD_AUTHORS=['aneljan','anelya','anelia','anel','saya','saule'];
+const briefAuthor=v=>{const m=String(v&&v.approvedBy||'').match(/Claude\s*·\s*(.+)$/i);return m?m[1].trim().toLowerCase():'';};
+const approverOf=(deal,v)=>LEAD_AUTHORS.includes(briefAuthor(v))?'Сауле':briefLeadOf(deal&&deal.responsible);
+const canApprove=(actor,deal,v)=>BRIEF_ALL.includes(actor)||actor===approverOf(deal,v);
 const needsLead=v=>/^(на проверке|Claude)/i.test(String(v&&v.approvedBy||''))&&!(v&&v.leadApprovedBy);
 function createBriefDelivery({getState,persist,send,getChannel,env=process.env,fetchImpl=fetch}){
  let busy=false;const queue=()=>{const st=getState();st.briefDelivery=st.briefDelivery||[];return st.briefDelivery};
@@ -39,8 +43,8 @@ function createBriefDelivery({getState,persist,send,getChannel,env=process.env,f
  }if(changed)persist();return changed;}
  function approve(dealId,versionId,actor){
   const deal=(getState().microInfluencerDeals||[]).find(d=>String(d.id)===String(dealId));if(!deal)throw Error('Интеграция не найдена');
-  if(!canApprove(actor,deal))throw Error('Утверждает '+briefLeadOf(deal.responsible)+' (или Нина, Сауле)');
   const version=(deal.flowBriefHistory||[]).find(v=>v.versionId===versionId);if(!version)throw Error('Версия ТЗ не найдена');
+  if(!canApprove(actor,deal,version))throw Error('Утверждает '+approverOf(deal,version)+' (или Нина, Сауле)');
   if(!version.leadApprovedBy){version.leadApprovedBy=actor;version.leadApprovedAt=new Date().toISOString();persist();}
   return {versionId,leadApprovedBy:version.leadApprovedBy,leadApprovedAt:version.leadApprovedAt};
  }
