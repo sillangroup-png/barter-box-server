@@ -10092,7 +10092,7 @@ function tplCrmPayments(){
     <td><input type="checkbox" class="pay-sel" data-id="${escapeHtml(p.id)}" ${PAY.sel.has(p.id)?"checked":""}></td>
     <td class="mut">${crmDate(p.createdAt)}</td><td>${escapeHtml(p.manager||"—")}</td><td><b>${payNickLink(p)}</b></td>
     <td>${escapeHtml(p.recipient||"—")}${p.isIp?` <span class="pv-st s-a" style="height:18px">ИП</span>`:""}</td><td class="mut" title="${escapeHtml(p.iin||"")}">${escapeHtml(payMask(p.iin))}</td><td class="mut" title="${escapeHtml(p.kaspi||"")}">${escapeHtml(payMask(p.kaspi))}</td>
-    <td style="text-align:right">${p.amountVideo?fmtNum(p.amountVideo):"—"}</td><td style="text-align:right">${p.amountProduct?fmtNum(p.amountProduct):"—"}</td><td style="text-align:right"><b>${fmtNum(p.amount)} ₸</b></td>
+    <td style="text-align:right">${p.amountVideo?fmtNum(p.amountVideo):"—"}</td><td style="text-align:right">${p.amountProduct?fmtNum(p.amountProduct):"—"}</td><td style="text-align:right;white-space:nowrap" title="${escapeHtml((p.amountHistory||[]).map(h=> "было "+fmtNum(h.from)+" → "+fmtNum(h.to)+" ₸ · "+(h.by||"")+" "+String(h.at||"").slice(0,10)).join("\n"))}"><b>${fmtNum(p.amount)} ₸</b>${(p.amountHistory||[]).length?` <span class="mut" style="font-size:11px">изм.</span>`:""}${edit?` <button class="btn btn-sm pay-amt" data-id="${escapeHtml(p.id)}" title="Изменить сумму" style="padding:0 6px">✎</button>`:""}</td>
     <td><span class="pv-st ${PAY_CLS[p.status]||"s-m"}">${escapeHtml(PAY_LABEL[p.status]||p.status)}</span></td>
     <td class="mut" style="max-width:180px;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(p.notes||p.name||"")}">${escapeHtml(p.name||p.notes||"")}</td>
     <td>${/^https?:\/\//.test(p.approvalUrl||"") ? `<a href="${escapeHtml(p.approvalUrl)}" target="_blank" rel="noopener">🔗 Открыть</a>` : `<span class="mut">—</span>`}</td>
@@ -10133,6 +10133,12 @@ function tplCrmPayments(){
 function wireCrmPayments(){
   const all = (CRM.pay.data && CRM.pay.data.items) || [], rp = ()=> crmRepaint();
   const visible = ()=>{ const base = all.filter(p=> PAY.tab==="ip" ? p.isIp : !p.isIp); let it = base.filter(p=> PAY.st==="all" || p.status===PAY.st); if(PAY.mgr) it = it.filter(p=> p.manager===PAY.mgr); return it; };
+  document.querySelectorAll(".pay-amt").forEach(b=> b.onclick = async ()=>{ const p = all.find(x=> x.id===b.dataset.id); if(!p) return;
+    const v = prompt("Новая сумма для "+(p.blogger||p.recipient||"заявки")+" (сейчас "+fmtNum(p.amount)+" ₸):", String(p.amount||""));
+    if(v===null) return; const amount = Math.round(Number(String(v).replace(/[^\d.,]/g,"").replace(",", ".")));
+    if(!amount || amount<=0){ toast("Укажите сумму числом", true); return; }
+    try{ await withBusy(b, ()=> apiFetch("/api/crm/payments/"+encodeURIComponent(p.id), {method:"PATCH", headers:jsonHeaders, body:JSON.stringify({amount})}));
+      p.amountHistory = [...(p.amountHistory||[]), {from:Number(p.amount)||0, to:amount, by:UI.actorName||"", at:new Date().toISOString()}]; p.amount = amount; toast("Сумма изменена: "+fmtNum(amount)+" ₸"); rp(); }catch(e){ toast(e.message, true); } });
   { const pn = document.getElementById("pay-new"); if(pn) pn.onclick = ()=> modalPayNew({}); }
   document.querySelectorAll(".pay-up").forEach(i=> i.onchange = async ()=>{ const fs = [...i.files]; if(!fs.length) return; const vid = i.dataset.kind==="video";
     if(fs.length > 10) toast("За раз — до 10 файлов, взяла первые 10", true);
