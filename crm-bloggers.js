@@ -521,7 +521,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     const d = p.data || {};
     return { id: p.id, status: p.status, statusLabel: PAY_STATUS[p.status] || p.status, bloggerId: d.blogger_id || null, blogger: p.blogger_name || null, bloggerInstagram: p.blogger_instagram || null,
       manager: managerName(p.manager) || d.manager_name_bb || null, recipient: d.recipient_name || null, iin: d.iin || null, kaspi: d.kaspi || null, name: d.payment_name || null,
-      amount: num(d.amount), amountVideo: num(d.amount_video), amountProduct: num(d.amount_product), isIp: !!d.is_ip, notes: d.notes || null, approvalUrl: d.approval_url || null,
+      amount: num(d.amount), amountHistory: Array.isArray(d.amount_history) ? d.amount_history : [], amountVideo: num(d.amount_video), amountProduct: num(d.amount_product), isIp: !!d.is_ip, notes: d.notes || null, approvalUrl: d.approval_url || null,
       // 25.11.2026 Нина: чеки и ссылка на согласование — как в CRM («Чек оплаты» = receipts_video, «Чек видео» = receipts_product)
       chkPay: rcpt(d.receipts_video).concat(rcpt(d.receipts)), chkVideo: rcpt(d.receipts_product),
       createdAt: d.created_at || null, updatedAt: d.updated_at || null, paidBy: d.paid_by || null };
@@ -608,6 +608,21 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     if (!need(res)) return;
     if (!isNina(req)) return res.status(403).json({ error: 'Только Нина' });
     if (!(await requireCutover(res))) return;
+    // 03.12.2026 (Нина): сумму заявки Нина может поправить при любом статусе; прежняя сумма остаётся в истории заявки
+    if ((req.body || {}).amount !== undefined && !(req.body || {}).status) {
+      const amount = num(req.body.amount);
+      if (!amount || amount <= 0) return res.status(400).json({ error: 'Укажите сумму больше нуля' });
+      try {
+        const r = await pool.query('select data from crm.payments where id=$1 and not deleted', [req.params.id]);
+        if (!r.rows[0]) return res.status(404).json({ error: 'Оплата не найдена' });
+        const d = r.rows[0].data, at = new Date().toISOString();
+        if (Number(d.amount) === amount) return res.json({ ok: true, amount });
+        d.amount_history = [...(Array.isArray(d.amount_history) ? d.amount_history : []), { from: Number(d.amount) || 0, to: amount, by: req.session.name || '', at }].slice(-20);
+        d.amount = amount; d.updated_at = at;
+        await pool.query('update crm.payments set data=$2, updated_at=now() where id=$1', [req.params.id, d]);
+        return res.json({ ok: true, amount });
+      } catch (e) { return res.status(500).json({ error: e.message }); }
+    }
     const s = String((req.body || {}).status || '');
     if (!PAY_STATUS[s]) return res.status(400).json({ error: 'Неизвестный статус оплаты' });
     try {
