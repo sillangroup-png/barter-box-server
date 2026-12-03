@@ -2678,7 +2678,33 @@ const MICRO_PLAN_V3_FROM_MONTH = "2026-11";
 const MICRO_PLAN_BY_MANAGER_V3 = {"Нина":0, "Сая":0, "Анеля":21, "Мадина":70, "Марина":70, "Зарина":70, "Камила":70, "Надира":70, "Анастасия":70, "Сабрина":70, "Оксана":70, "Ажар":70};
 const MICRO_INT_PLAN_BY_MANAGER_V3 = {"Нина":0, "Сая":0, "Анеля":0, "Мадина":100, "Марина":100, "Зарина":100, "Камила":100, "Надира":100, "Анастасия":100, "Сабрина":100, "Оксана":100, "Ажар":100};
 const MICRO_PLAN_NEW_MANAGER_V3 = 70, MICRO_INT_PLAN_NEW_MANAGER_V3 = 100;
-function microPlanTableFor(month){ return month && month >= MICRO_PLAN_V3_FROM_MONTH ? MICRO_PLAN_BY_MANAGER_V3 : MICRO_PLAN_BY_MANAGER; }
+// 03.12.2026 (Нина): план на декабрь 2026 — выходы (интеграции в графике), блогеры, бюджет, вклад в продажи (ROAS 2 и 3)
+// и лимиты по товарам (сколько видео и сколько денег на товар). Показывается на рабочем столе и на дашборде.
+// Новый месяц — добавить такой же блок в MONTH_PLANS.
+const MONTH_PLAN_PRODUCTS = [
+  {k:"vitc", t:"Vitamin C", re:/витамин|vitamin|энзим/i},
+  {k:"pal4", t:"Палетка 4в1", re:/4\s*в\s*1|4\s*in\s*1/i},
+  {k:"atopyx", t:"Atopyx", re:/atopyx|атопи/i},
+  {k:"lum", t:"Luminous", re:/luminous|люминус/i},
+  {k:"sos", t:"SOS-стик", re:/s\.?o\.?s|сухой кожи|сухих участков/i},
+  {k:"bb", t:"ББ-крем", re:/(^|[^a-zа-яё])(bb|бб|вв)([^a-zа-яё]|$)|invisible skin/i}];
+const MONTH_PLANS = {"2026-12": {
+  // имя: [выходы, блогеры, бюджет ₸, {товар: [видео, бюджет ₸]}]
+  "Марина":   [91, 47, 4550000, {vitc:[19,950000], pal4:[21,1050000], atopyx:[18,900000], lum:[13,650000], sos:[13,650000], bb:[7,350000]}],
+  "Зарина":   [88, 47, 4400000, {vitc:[19,950000], pal4:[20,1000000], atopyx:[17,850000], lum:[13,650000], sos:[13,650000], bb:[6,300000]}],
+  "Анастасия":[72, 36, 3600000, {vitc:[15,750000], pal4:[17,850000], atopyx:[14,700000], lum:[11,550000], sos:[10,500000], bb:[5,250000]}],
+  "Камила":   [70, 38, 3500000, {vitc:[15,750000], pal4:[17,850000], atopyx:[13,650000], lum:[10,500000], sos:[10,500000], bb:[5,250000]}],
+  "Мадина":   [68, 37, 3400000, {vitc:[14,700000], pal4:[16,800000], atopyx:[13,650000], lum:[10,500000], sos:[10,500000], bb:[5,250000]}],
+  "Сабрина":  [67, 41, 3350000, {vitc:[14,700000], pal4:[15,750000], atopyx:[13,650000], lum:[10,500000], sos:[10,500000], bb:[5,250000]}],
+  "Оксана":   [67, 45, 3350000, {vitc:[14,700000], pal4:[15,750000], atopyx:[13,650000], lum:[10,500000], sos:[10,500000], bb:[5,250000]}],
+  "Надира":   [62, 32, 3100000, {vitc:[13,650000], pal4:[14,700000], atopyx:[12,600000], lum:[9,450000],  sos:[9,450000],  bb:[5,250000]}],
+  "Ажар":     [57, 40, 2850000, {vitc:[12,600000], pal4:[14,700000], atopyx:[11,550000], lum:[8,400000],  sos:[8,400000],  bb:[4,200000]}],
+  "Анеля":    [46, 30, 2300000, {vitc:[10,500000], pal4:[11,550000], atopyx:[9,450000],  lum:[6,300000],  sos:[7,350000],  bb:[3,150000]}] }};
+const monthPlanOf = (month, name)=>{ const t = MONTH_PLANS[month]; return t && t[calNormName(name)] || null; };
+function microPlanTableFor(month){
+  const mp = MONTH_PLANS[month];
+  if(mp){ const t = {"Нина":0, "Сая":0}; Object.entries(mp).forEach(([n,v])=> t[n] = v[1]); return t; }
+  return month && month >= MICRO_PLAN_V3_FROM_MONTH ? MICRO_PLAN_BY_MANAGER_V3 : MICRO_PLAN_BY_MANAGER; }
 // План интеграций менеджера (только с ноября 2026): своя цифра на месяц (клик по ячейке) или по умолчанию.
 function microIntPlanFor(month, responsible){
   if(!month || month < MICRO_PLAN_V3_FROM_MONTH) return null;
@@ -2686,11 +2712,13 @@ function microIntPlanFor(month, responsible){
   if(!name || name==="Не указан") return null;
   const own = planValue(month, "manager", name, "integrations");
   if(own) return own;
+  if(MONTH_PLANS[month]) return (monthPlanOf(month, name)||[0])[0];
   return Object.prototype.hasOwnProperty.call(MICRO_INT_PLAN_BY_MANAGER_V3, name) ? MICRO_INT_PLAN_BY_MANAGER_V3[name] : MICRO_INT_PLAN_NEW_MANAGER_V3;
 }
 function microIntPlanDefault(month, responsible){
   if(!month || month < MICRO_PLAN_V3_FROM_MONTH) return null;
   const name = calNormName(responsible);
+  if(MONTH_PLANS[month]) return (monthPlanOf(month, name)||[0])[0];
   return Object.prototype.hasOwnProperty.call(MICRO_INT_PLAN_BY_MANAGER_V3, name) ? MICRO_INT_PLAN_BY_MANAGER_V3[name] : MICRO_INT_PLAN_NEW_MANAGER_V3;
 }
 const MICRO_TEAM_PLAN_BLOGGERS = 426;
@@ -2719,8 +2747,8 @@ function microTeamPlan(month){
   const sc = bbScopeNames(); // тимлиду — план своей команды (сумма личных планов)
   if(sc) return { bloggers: sc.reduce((a,n)=> a + (microPlanPerResponsible(month, n) || 0), 0), integrations: sc.reduce((a,n)=> a + (microIntPlanFor(month, n) || 0), 0) };
   return {
-    bloggers: planValue(month, "team", "micro", "bloggers") || MICRO_TEAM_PLAN_BLOGGERS,
-    integrations: planValue(month, "team", "micro", "integrations") || MICRO_TEAM_PLAN_INTEGRATIONS,
+    bloggers: planValue(month, "team", "micro", "bloggers") || (MONTH_PLANS[month] ? Object.values(MONTH_PLANS[month]).reduce((a,v)=> a+v[1], 0) : MICRO_TEAM_PLAN_BLOGGERS),
+    integrations: planValue(month, "team", "micro", "integrations") || (MONTH_PLANS[month] ? Object.values(MONTH_PLANS[month]).reduce((a,v)=> a+v[0], 0) : MICRO_TEAM_PLAN_INTEGRATIONS),
   };
 }
 // Есть ли вообще план на этот месяц: либо месяц не раньше сентября, либо кому-то проставили руками.
@@ -4899,6 +4927,31 @@ function dcVal(k, rs, mode){ // mode: out | buy | plan
 }
 function dcFmt(k, v){ if(v==null || !isFinite(v)) return "—"; if(k==="cpv") return v.toFixed(2).replace(".", ","); if(k==="roas") return Math.round(v) + "%"; return Math.round(v).toLocaleString("ru-RU"); }
 function dcShort(v){ if(v==null || !isFinite(v)) return "—"; const a = Math.abs(v); return a >= 1e6 ? (v/1e6).toFixed(1).replace(".", ",") + " млн" : a >= 1e4 ? Math.round(v/1000).toLocaleString("ru-RU") + " тыс." : Math.round(v).toLocaleString("ru-RU"); }
+// 03.12.2026 Нина: план месяца на дашборде — сводка команды полосами + таблица по менеджерам и товарам
+function dashMonthPlanHtml(M, mgr){
+  const t = MONTH_PLANS[M]; if(!t) return "";
+  const sc = typeof bbScopeNames==="function" ? bbScopeNames() : null;
+  let names = Object.keys(t).filter(n=> !sc || sc.includes(n)); if(mgr) names = names.filter(n=> n===mgr); if(!names.length) return "";
+  const mini = (dark, light, plan, limit)=>{ const mx = Math.max(plan, light, 1), w = v=> Math.min(100, v/mx*100).toFixed(1), over = limit && light > plan;
+    return `<div style="position:relative;height:8px;background:#FBEFF4;border-radius:5px;overflow:hidden;margin-top:3px"><div style="position:absolute;left:0;top:0;bottom:0;width:${w(plan)}%;border-right:2px solid #E7A9C4"></div><div style="position:absolute;left:0;top:0;bottom:0;width:${w(light)}%;background:${over?"#F6B8B8":"#F3C7D7"}"></div><div style="position:absolute;left:0;top:0;bottom:0;width:${w(dark)}%;background:${over?"#C0392B":"#D6337E"}"></div></div>`; };
+  const cell = (dark, light, plan, txt, limit)=> `<td style="min-width:120px"><div style="font-size:12px;white-space:nowrap">${txt}</div>${mini(dark, light, plan, limit)}</td>`;
+  const row = (label, ns, bold)=>{ const P = monthPlanSum(M, ns), F = monthPlanFact(M, ns), roas = F.costPub ? F.contrib / F.costPub : null;
+    return `<tr style="${bold?"font-weight:700;background:var(--action-soft)":""}"><td>${escapeHtml(label)}</td>
+      ${cell(F.pub, F.n, P.out, `<b>${F.n}</b> / ${P.out} · вышло ${F.pub}`)}
+      ${cell(F.blPub, F.bl, P.bl, `<b>${F.bl}</b> / ${P.bl}`)}
+      ${cell(F.costPub, F.cost, P.bud, `<b>${mpShort(F.cost)}</b> / ${mpShort(P.bud)}`, true)}
+      ${cell(F.contrib, F.contrib, P.bud*2, `<b>${mpShort(F.contrib)}</b> · ROAS ${roas!=null?roas.toFixed(1).replace(".",","):"—"}`)}
+      ${MONTH_PLAN_PRODUCTS.map(p=>{ const pl = P.prod[p.k], f = F.prod[p.k]; return cell(f.pub, f.n, pl[0], `${f.n}/${pl[0]}`, true); }).join("")}</tr>`; };
+  const open = UI.mpDashOpen !== false;
+  return `<div style="margin:6px 0 12px;border:1px solid #F1E1E8;border-radius:12px;padding:10px 12px;background:#fff">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap"><b>План на ${["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"][Number(M.slice(5))-1]} · ${names.length>1?"команда":escapeHtml(names[0])}</b>
+      <span class="mut" style="font-size:11.5px">тёмное — вышло · светлое — в графике · черта — план · пунктир — сегодня (${mpMonthPct(M)}% месяца) · красное — сверх лимита · <a href="#" style="font-weight:700" onclick="UI.mpDashOpen=${open?"false":"true"};render();return false">${open?"свернуть":"развернуть"}</a></span></div>
+    ${open ? `<div style="margin-top:6px">${monthPlanPanelHtml(M, names, "")}</div>
+    ${names.length>1 ? `<div class="table-wrap" style="margin-top:10px"><table class="tbl" style="font-size:12.5px"><thead><tr><th>Менеджер</th><th>Видео в графике / план</th><th>Блогеры</th><th>Бюджет назначен / план</th><th>Вклад в продажи</th>${MONTH_PLAN_PRODUCTS.map(p=>`<th>${p.t}</th>`).join("")}</tr></thead>
+      <tbody>${names.map(n=> row(n, [n])).join("")}${row("Итого", names, true)}</tbody></table></div>
+      <div class="mut" style="font-size:11.5px;margin-top:6px">Цель по вкладу: ROAS 2 (вклад = 2 × бюджет), хорошо — ROAS 3. В столбцах товаров — видео в графике / максимум на товар (по 50 тыс. ₸ на видео).</div>` : ""}` : ""}
+  </div>`;
+}
 function tplDashCompact(){
   const st = dcState(), all = vtRows();
   const R = all.filter(r=> (!st.type || r.type===st.type) && (!st.mgr || r.manager===st.mgr));
@@ -5032,7 +5085,7 @@ function tplDashCompact(){
     .vt-dd-box label{font-size:12.5px;display:flex;gap:6px;align-items:center;white-space:nowrap}</style>
   <style>#dc-panel .vt-table tr>*:first-child{position:sticky;left:0;z-index:2;background:#fff;box-shadow:2px 0 0 var(--line)}
     #dc-panel .vt-table thead tr>*:first-child{background:#4e8fa6;z-index:3}#dc-panel .vt-table tbody tr:first-child>td:first-child{background:#fbe9f0}</style>
-  <div class="panel" id="dc-panel">${filters}${cards}${cutBar}${body}</div>`;
+  <div class="panel" id="dc-panel">${filters}${cards}${dashMonthPlanHtml(M, st.mgr)}${cutBar}${body}</div>`;
 }
 function wireDashCompact(){
   const st = dcState(), redraw = ()=>{ dcSave(); renderDeskTab(); };
@@ -10465,6 +10518,63 @@ function deskGaps(){
     ["Нет телефона блогера", mine.filter(d=> !pub(d) && !String(d.phone||"").replace(/\D/g,""))],
   ].filter(g=> g[1].length);
 }
+// ===== 03.12.2026 Нина: план месяца по менеджеру — факт против плана, полосами «как Гант» =====
+// Тёмная часть полосы — вышло, светлая — стоит в графике (назначено), вся дорожка — план; вертикальная черта — сегодня
+// (сколько месяца прошло). Видео считаем по интеграциям в графике месяца (плановая дата или дата выхода).
+function monthPlanFact(month, names){
+  const set = new Set(names.map(calNormName));
+  const contrib = new Map(); try{ computeMicroInfluencerRomi().forEach(r=> contrib.set(r.deal.id, Number(r.netContribution)||0)); }catch(e){}
+  const deals = (DataManager.state.microInfluencerDeals||[]).filter(d=> set.has(calNormName(d.responsible)) && String(microDealDate(d)||"").startsWith(month) && !/отмен/i.test(String(d.problemStatus||"")));
+  const pub = deals.filter(d=> microDealPublished(d));
+  const key = d=> String(d.instagramAccount||d.blogerName||"").toLowerCase().replace(/^https?:\/\/(www\.)?instagram\.com\//,"").replace(/[/?@].*$|^@/g,"").trim();
+  const prod = {}; MONTH_PLAN_PRODUCTS.forEach(p=> prod[p.k] = {n:0, pub:0, cost:0});
+  deals.forEach(d=>{ const t = String(d.product||""); const p = MONTH_PLAN_PRODUCTS.find(x=> x.re.test(t)); if(p){ const o = prod[p.k]; o.n++; o.cost += microDealTotalCost(d); if(microDealPublished(d)) o.pub++; } });
+  return { n: deals.length, pub: pub.length, bl: new Set(deals.map(key).filter(Boolean)).size, blPub: new Set(pub.map(key).filter(Boolean)).size,
+    cost: deals.reduce((a,d)=> a+microDealTotalCost(d), 0), costPub: pub.reduce((a,d)=> a+microDealTotalCost(d), 0),
+    contrib: pub.reduce((a,d)=> a+(contrib.get(d.id)||0), 0), prod };
+}
+function monthPlanSum(month, names){
+  const a = {out:0, bl:0, bud:0, prod:{}}; MONTH_PLAN_PRODUCTS.forEach(p=> a.prod[p.k] = [0,0]);
+  names.forEach(n=>{ const v = monthPlanOf(month, n); if(!v) return; a.out += v[0]; a.bl += v[1]; a.bud += v[2]; MONTH_PLAN_PRODUCTS.forEach(p=>{ const x = v[3][p.k]||[0,0]; a.prod[p.k][0] += x[0]; a.prod[p.k][1] += x[1]; }); });
+  return a;
+}
+const mpShort = v=> v>=1e6 ? (Math.round(v/1e5)/10).toLocaleString("ru-RU")+" млн" : v>=1e3 ? Math.round(v/1e3).toLocaleString("ru-RU")+" тыс." : String(Math.round(v));
+function mpMonthPct(month){ const t = todayStr(); if(t.slice(0,7) < month) return 0; if(t.slice(0,7) > month) return 100; const last = new Date(+month.slice(0,4), +month.slice(5,7), 0).getDate(); return Math.round(Number(t.slice(8,10))/last*100); }
+// одна полоса: dark — достигнуто, light — назначено, plan — вся дорожка; limit=true — план это потолок (бюджет, товар)
+function mpBar(label, dark, light, plan, txt, o){
+  o = o || {}; const mx = Math.max(plan, light, dark, 1), w = v=> Math.min(100, v/mx*100).toFixed(1);
+  const over = o.limit && light > plan, today = o.today;
+  return `<div style="display:grid;grid-template-columns:${o.lw||128}px minmax(0,1fr) ${o.vw||168}px;gap:10px;align-items:center;padding:5px 0">
+    <span style="font-size:12.5px;font-weight:700;color:#2B2228;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${label}</span>
+    <div style="position:relative;height:14px;background:#F8E9EF;border-radius:7px;overflow:hidden">
+      <div style="position:absolute;left:0;top:0;bottom:0;width:${w(plan)}%;background:#FBEFF4;border-right:2px solid #E7A9C4"></div>
+      <div style="position:absolute;left:0;top:0;bottom:0;width:${w(light)}%;background:${over?"#F6B8B8":"#F3C7D7"}"></div>
+      <div style="position:absolute;left:0;top:0;bottom:0;width:${w(dark)}%;background:${over?"#C0392B":"#D6337E"}"></div>
+      ${o.tick ? `<div title="${escapeHtml(o.tickT||"")}" style="position:absolute;top:-2px;bottom:-2px;left:${w(o.tick)}%;width:2px;background:#6E1640"></div>` : ""}
+      ${today!=null && plan ? `<div title="сегодня — ${today}% месяца" style="position:absolute;top:0;bottom:0;left:${(Math.min(100,today)*plan/mx).toFixed(1)}%;border-left:2px dashed #2B2228;opacity:.45"></div>` : ""}
+    </div>
+    <span style="font-size:12px;color:${over?"#C0392B":"#6E6168"};white-space:nowrap;text-align:right">${txt}${over?" · сверх плана":""}</span></div>`;
+}
+function monthPlanPanelHtml(month, names, title){
+  const P = monthPlanSum(month, names); if(!P.out) return "";
+  const F = monthPlanFact(month, names), td = mpMonthPct(month);
+  const rows = [
+    mpBar("Видео", F.pub, F.n, P.out, `вышло <b>${F.pub}</b> · в графике <b>${F.n}</b> из ${P.out}`, {today:td}),
+    mpBar("Блогеры", F.blPub, F.bl, P.bl, `вышли <b>${F.blPub}</b> · в графике <b>${F.bl}</b> из ${P.bl}`, {today:td}),
+    mpBar("Бюджет", F.costPub, F.cost, P.bud, `вышло <b>${mpShort(F.costPub)}</b> · назначено <b>${mpShort(F.cost)}</b> из ${mpShort(P.bud)}`, {limit:true}),
+    mpBar("Вклад в продажи", F.contrib, F.contrib, P.bud*3, `<b>${mpShort(F.contrib)}</b> · цель ${mpShort(P.bud*2)}–${mpShort(P.bud*3)}`, {tick:P.bud*2, tickT:"ROAS 2 — "+mpShort(P.bud*2)})].join("");
+  const prods = MONTH_PLAN_PRODUCTS.map(p=>{ const pl = P.prod[p.k], f = F.prod[p.k];
+    return mpBar(p.t, f.pub, f.n, pl[0], `<b>${f.n}</b> из ${pl[0]} видео · ${mpShort(f.cost)} из ${mpShort(pl[1])}`, {limit:true}); }).join("");
+  const open = UI.mpOpen !== false;
+  if(!title) return `<div>${rows}<div style="margin-top:10px;padding-top:8px;border-top:1px solid #F3DDE7"><div class="mut" style="font-size:12px;margin-bottom:2px">Товары · сколько видео и денег можно на товар</div>${prods}</div></div>`;
+  return `<div class="panel" style="margin:0">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><b style="font-size:15px">${escapeHtml(title)}</b>
+      <span class="mut" style="font-size:11.5px"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#D6337E;vertical-align:-1px"></span> вышло · <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#F3C7D7;vertical-align:-1px"></span> в графике · дорожка — план · пунктир — сегодня (${td}% месяца)
+      <a href="#" style="margin-left:8px;font-weight:700" onclick="UI.mpOpen=${open?"false":"true"};render();return false">${open?"свернуть":"развернуть"}</a></span></div>
+    ${open ? `<div style="margin-top:8px">${rows}</div>
+    <div style="margin-top:10px;padding-top:8px;border-top:1px solid #F3DDE7"><div class="mut" style="font-size:12px;margin-bottom:2px">Товары · сколько видео и денег можно на товар</div>${prods}</div>` : ""}
+  </div>`;
+}
 function deskPlan(){
   const month = todayStr().slice(0,7), n = UI.actorName;
   const plan = (microPlanTableFor(month)||{})[n] || 0;
@@ -11178,6 +11288,8 @@ function tplDesk(){
   </div>
   <div style="display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:16px;align-items:start">
     <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+      ${(()=>{ const m = todayStr().slice(0,7); if(!MONTH_PLANS[m]) return ""; const sc = crmIsLeadName() && UI.deskAll && typeof bbScopeNames==="function" ? (bbScopeNames()||[UI.actorName]) : [UI.actorName];
+        const ml = new Date().toLocaleDateString("ru-RU",{month:"long"}); return monthPlanPanelHtml(m, sc, (sc.length>1 ? "План команды · " : "Мой план · ") + ml); })()}
       ${deskDateProposalsHtml()}
       ${crmPaidBannerHtml()}
       ${paidBannerHtml()}
