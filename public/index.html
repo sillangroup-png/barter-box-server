@@ -10776,7 +10776,7 @@ function wireDateProposals(after){
   document.querySelectorAll(".dp-keep").forEach(b=> b.onclick = async ()=>{ try{ await withBusy(b, ()=> apiFetch("/api/coord/events/"+b.dataset.id+"/read", {method:"POST"})); toast("Дата оставлена"); await DataManager.refresh(); after(); }catch(e){ toast(e.message, true); } });
 }
 // ===== База ТЗ по прототипу X14 (23.11.2026): запросы → на рассмотрении → утверждено → отправлено; ниже — справочник ТЗ с использованием и CPV =====
-const TZB = { data:null, loading:false, err:null, f:"all", prod:"", who:"" };
+const TZB = { data:null, loading:false, err:null, f:"all", prod:"", who:"", added:"" };
 // 23.11.2026 (Нина): ТЗ из коннектора Claude приходят «на проверке» — сначала «Утвердить» (Нина, Сая, Сауле), потом «Отправить блогеру»
 // кто утверждает: тимлид группы менеджера интеграции (MICRO_RESPONSIBLE_GROUPS), Нина и Сауле — любые
 const TZB_ALL = ["Нина","Сауле"];
@@ -10929,11 +10929,22 @@ async function tzTextOpen(id, print){
 function tplTzApproved(){
   if(TZT===null){ TZT = []; setTimeout(tztLoad, 0); }
   const q = String(TZB.q||"").toLowerCase();
-  const list = (TZT||[]).filter(x=> !q || (x.hook+" "+x.family+" "+x.product).toLowerCase().includes(q)).sort((a,b)=> String(a.family).localeCompare(String(b.family),"ru") || String(a.hook).localeCompare(String(b.hook),"ru"));
+  const addedOf = x=> String(x.addedAt||x.approved||"").slice(0,10);
+  const fmtD = d=> d ? d.split("-").reverse().join(".") : "";
+  const todayKz = new Date(Date.now() + 5*3600*1000).toISOString().slice(0,10);
+  const daysAgo = n=> new Date(Date.parse(todayKz+"T00:00:00Z") - n*86400000).toISOString().slice(0,10);
+  const MN = ["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"];
+  const months = [...new Set((TZT||[]).map(x=> addedOf(x).slice(0,7)).filter(Boolean))].sort().reverse();
+  const days = [...new Set((TZT||[]).map(addedOf).filter(Boolean))].sort().reverse().slice(0,15);
+  const af = TZB.added || "";
+  const passAdded = x=>{ const d = addedOf(x); if(!af) return true; if(af==="today") return d===todayKz; if(af==="7") return d>=daysAgo(6); if(af==="30") return d>=daysAgo(29); if(af.startsWith("m:")) return d.slice(0,7)===af.slice(2); if(af.startsWith("d:")) return d===af.slice(2); return true; };
+  const list = (TZT||[]).filter(x=> (!q || (x.hook+" "+x.family+" "+x.product).toLowerCase().includes(q)) && passAdded(x)).sort((a,b)=> addedOf(b).localeCompare(addedOf(a)) || String(a.family).localeCompare(String(b.family),"ru") || String(a.hook).localeCompare(String(b.hook),"ru"));
+  const opt = (v,t)=> `<option value="${v}"${af===v?" selected":""}>${t}</option>`;
+  const addedSel = `<select id="tzt-added" title="Фильтр по дате добавления в базу" style="font:inherit;font-size:12.5px;padding:4px 8px;border:1px solid #E7D3DC;border-radius:8px;background:#fff">${opt("","Добавлены: за всё время")}${opt("today","Добавлены сегодня")}${opt("7","За 7 дней")}${opt("30","За 30 дней")}${months.map(m=> opt("m:"+m, "За "+MN[+m.slice(5)-1]+" "+m.slice(0,4))).join("")}<optgroup label="По дню">${days.map(d=> opt("d:"+d, fmtD(d))).join("")}</optgroup></select>`;
   return `<div class="panel" style="padding:0;margin-bottom:14px;overflow:hidden">
-    <div style="padding:14px 16px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap"><b style="font-size:15px">Утверждённые ТЗ · ${list.length}</b> <span class="pv-st s-blue">Базовые</span> <span class="mut" style="font-size:12px">шаблоны из Blogery Audit — откройте, скачайте PDF или «Отправить блогеру»: ТЗ уйдёт в WhatsApp и запишется в интеграцию</span>${crmIsLead() ? `<span style="margin-left:auto"><button class="btn btn-sm" id="tzt-import">Загрузить файл ТЗ</button><input type="file" id="tzt-file" accept=".json,application/json" style="display:none"></span>` : ""}</div>
-    ${list.length ? `<table><thead><tr><th>ТЗ</th><th>Товар</th><th>Статус</th><th>Утверждено</th><th></th></tr></thead><tbody>${list.map(x=> `<tr><td><b>«${escapeHtml(x.hook||"")}»</b>${x.angle?`<div class="mut" style="font-size:11.5px">${escapeHtml(x.angle)}</div>`:""}</td><td>${escapeHtml(x.family||"")}</td><td><span class="pv-st s-ok">Утверждено</span> <span class="pv-st s-blue">Базовое</span></td><td class="mut">${escapeHtml(String(x.approved||"").slice(0,10).split("-").reverse().join("."))}</td>
-      <td style="white-space:nowrap;text-align:right"><button class="btn btn-sm tzt-open" data-id="${escapeHtml(x.id)}">Открыть</button><button class="btn btn-sm btn-primary tzt-pdf" data-id="${escapeHtml(x.id)}">Скачать PDF</button>${UI.readOnly?"":` <button class="btn btn-sm tzt-send" data-id="${escapeHtml(x.id)}" style="background:#FFF3C8;border-color:#F1D97A">Отправить блогеру</button>`}</td></tr>`).join("")}</tbody></table>`
+    <div style="padding:14px 16px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap"><b style="font-size:15px">Утверждённые ТЗ · ${list.length}</b> <span class="pv-st s-blue">Базовые</span> <span class="mut" style="font-size:12px">шаблоны из Blogery Audit — откройте, скачайте PDF или «Отправить блогеру»: ТЗ уйдёт в WhatsApp и запишется в интеграцию</span> ${addedSel}${crmIsLead() ? `<span style="margin-left:auto"><button class="btn btn-sm" id="tzt-import">Загрузить файл ТЗ</button><input type="file" id="tzt-file" accept=".json,application/json" style="display:none"></span>` : ""}</div>
+    ${list.length ? `<div style="overflow-x:auto"><table style="min-width:900px"><thead><tr><th>ТЗ</th><th>Товар</th><th>Статус</th><th>Утверждено</th><th>Добавлено</th><th></th></tr></thead><tbody>${list.map(x=> `<tr><td><b>«${escapeHtml(x.hook||"")}»</b>${x.angle?`<div class="mut" style="font-size:11.5px">${escapeHtml(x.angle)}</div>`:""}</td><td>${escapeHtml(x.family||"")}</td><td><span class="pv-st s-ok">Утверждено</span> <span class="pv-st s-blue">Базовое</span></td><td class="mut">${escapeHtml(String(x.approved||"").slice(0,10).split("-").reverse().join("."))}</td><td class="mut">${escapeHtml(fmtD(addedOf(x)))}</td>
+      <td style="text-align:right;min-width:210px"><div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end"><button class="btn btn-sm tzt-open" data-id="${escapeHtml(x.id)}">Открыть</button><button class="btn btn-sm btn-primary tzt-pdf" data-id="${escapeHtml(x.id)}">Скачать PDF</button>${UI.readOnly?"":`<button class="btn btn-sm tzt-send" data-id="${escapeHtml(x.id)}" style="background:#FFF3C8;border-color:#F1D97A">Отправить блогеру</button>`}${crmIsLead()?`<button class="btn btn-sm tzt-del" data-id="${escapeHtml(x.id)}" title="Удалить ТЗ из базы" style="color:#B3261E">Удалить</button>`:""}</div></td></tr>`).join("")}</tbody></table></div>`
       : `<div class="mut" style="padding:0 16px 14px">${TZT && TZT.length ? "Ничего не найдено" : (crmIsLead() ? "Файл ещё не загружен — нажмите «Загрузить файл ТЗ» и выберите briefs_clean.json из Blogery Audit" : "Базовые ТЗ ещё не загружены")}</div>`}
   </div>`;
 }
@@ -10942,9 +10953,11 @@ function wireTzBase(){
   document.querySelectorAll(".tzt-open").forEach(b=> b.onclick = ()=> tzTextOpen(b.dataset.id, false));
   document.querySelectorAll(".tzt-pdf").forEach(b=> b.onclick = ()=> tzTextOpen(b.dataset.id, true));
   document.querySelectorAll(".tzt-send").forEach(b=> b.onclick = ()=> modalSendTz(b.dataset.id));
+  document.querySelectorAll(".tzt-del").forEach(b=> b.onclick = async ()=>{ const x = (TZT||[]).find(t=> t.id===b.dataset.id); if(!confirm("Удалить ТЗ «"+((x&&x.hook)||b.dataset.id)+"» из базы?")) return; try{ await withBusy(b, ()=> apiFetch("/api/tz-texts/"+encodeURIComponent(b.dataset.id), {method:"DELETE"})); toast("ТЗ удалено"); TZT = null; render(); }catch(e){ toast(e.message, true); } });
   const ti = document.getElementById("tzt-import"), tf = document.getElementById("tzt-file");
   if(ti && tf){ ti.onclick = ()=> tf.click(); tf.onchange = async ()=>{ const f = tf.files[0]; if(!f) return; const fd = new FormData(); fd.append("file", f);
     try{ const r = await withBusy(ti, ()=> apiFetch("/api/tz-texts/import", {method:"POST", body:fd})); toast("Загружено утверждённых ТЗ: "+r.count); TZT = null; render(); }catch(e){ toast(e.message, true); } tf.value = ""; }; }
+  const ta = document.getElementById("tzt-added"); if(ta) ta.onchange = ()=>{ TZB.added = ta.value; render(); };
   // справочник ТЗ — во вкладке «Микро/средние»
   const q = document.getElementById("tzb-q"); if(q) q.oninput = ()=>{ TZB.q = q.value; const pos = q.selectionStart; render(); const n = document.getElementById("tzb-q"); if(n){ n.focus(); n.setSelectionRange(pos,pos); } };
   document.querySelectorAll(".tzb-who").forEach(b=> b.onclick = ()=>{ TZB.who = b.dataset.k; render(); });
