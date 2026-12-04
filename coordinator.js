@@ -384,8 +384,19 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
     if (!staff(req, res)) return;
     try {
       const b = req.body || {}, st = getState();
-      const d = (st.microInfluencerDeals || []).find((x) => x.id === +b.dealId); if (!d) return res.status(404).json({ error: "Выберите интеграцию блогера" });
       const x = (st.tzTexts || []).find((t) => t.id === String(b.tzId || "")); if (!x) return res.status(404).json({ error: "ТЗ не найдено" });
+      // 04.12.2026 (Нина): «Без интеграции» — ТЗ уходит по номеру, ни к какой интеграции не привязывается.
+      if (!b.dealId) {
+        if (!waNumber(b.phone)) return res.status(400).json({ error: "Укажите номер WhatsApp блогера" });
+        const base0 = `${req.headers["x-forwarded-proto"] || req.protocol}://${req.get("host")}`;
+        const link0 = `${base0}/tz/${encodeURIComponent(x.id)}?k=${tzSig(x.id)}`;
+        const text0 = String(b.text || "").trim() || `Добрый день! Отправляем техническое задание${x.family ? " — " + x.family : ""}. Посмотрите, пожалуйста, и подтвердите 🙏`;
+        const who = (req.session && req.session.name) || "";
+        const r0 = await sendNow({ id: null, phone: b.phone, responsible: who }, `${text0}\n${link0}`);
+        st.tzFreeSends = [...(st.tzFreeSends || []), { at: new Date().toISOString(), by: who, nick: String(b.nick || "").slice(0, 80), phone: waNumber(b.phone), tzId: x.id, hook: x.hook || "" }].slice(-500);
+        persist(); return res.json({ ok: true, via: r0.via, link: link0, free: true });
+      }
+      const d = (st.microInfluencerDeals || []).find((x) => x.id === +b.dealId); if (!d) return res.status(404).json({ error: "Выберите интеграцию блогера" });
       const base = `${req.headers["x-forwarded-proto"] || req.protocol}://${req.get("host")}`;
       const link = `${base}/tz/${encodeURIComponent(x.id)}?k=${tzSig(x.id)}`;
       const text = String(b.text || "").trim() || `Добрый день! Отправляем техническое задание${x.family ? " — " + x.family : ""}. Посмотрите, пожалуйста, и подтвердите 🙏`;
