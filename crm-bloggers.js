@@ -30,6 +30,9 @@ const MONTHS = ['январь', 'февраль', 'март', 'апрель', '�
 const PAY_STATUS = { pending: 'К оплате', submitted: 'Подано', paid: 'Оплачено', rejected: 'Отклонено', refunded: 'Возврат' };
 
 const nickOf = url => String(url || '').replace(/#.*$/, '').replace(/[?].*$/, '').replace(/\/+$/, '').split('/').pop().replace('@', '').trim().toLowerCase() || null;
+// 04.12.2026 (Нина): дубль ищем по любому нику — Instagram и TikTok (у блогера они бывают разные: aidynovaaa7 / aidynovaa7).
+const NICK_SQL = col => `nullif(lower(replace(substring(regexp_replace(regexp_replace(coalesce(${col},''),'[?#].*$',''),'/+$','') from '[^/]+$'),'@','')),'')`;
+const NICK_VARIANTS_SQL = `select b.id, x.n from crm.bloggers b, lateral (values (b.nick), (${NICK_SQL("b.data->>'instagram_url'")}), (${NICK_SQL("b.data->>'tiktok_url'")})) x(n) where not b.deleted and x.n is not null`;
 const num = v => { const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? n : null; };
 const str = (v, n = 500) => (v === undefined || v === null) ? null : String(v).trim().slice(0, n) || null;
 
@@ -263,9 +266,10 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
   app.get('/api/crm/duplicates', requireAuth, async (req, res) => {
     if (!canStaff(req) || !need(res)) return;
     try {
-      const r = await pool.query(`with d as (select nick from crm.bloggers where not deleted and nick is not null group by nick having count(*)>1 limit 500)
-        select b.id, b.data, b.status, b.manager, b.nick from crm.bloggers b join d using (nick) where not b.deleted order by b.nick, b.data->>'created_at'`);
-      const groups = {}; for (const row of r.rows) (groups[row.nick] = groups[row.nick] || []).push(hidePriceFor(req.session, view(row)));
+      const r = await pool.query(`with v as (${NICK_VARIANTS_SQL}), d as (select n from v group by n having count(distinct id)>1 limit 500),
+        g as (select distinct d.n, v.id from d join v using (n))
+        select g.n gkey, b.id, b.data, b.status, b.manager, b.nick from g join crm.bloggers b on b.id = g.id order by g.n, b.data->>'created_at'`);
+      const groups = {}; for (const row of r.rows) (groups[row.gkey] = groups[row.gkey] || []).push(hidePriceFor(req.session, view(row)));
       res.json(Object.entries(groups).map(([nick, items]) => ({ nick, items })));
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -358,7 +362,8 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     const nick = nickOf(body.instagram) || nickOf(body.tiktok) || (String(body.name || '').trim().replace(/^@/, '').toLowerCase() || null);
     if (!nick) return res.status(400).json({ error: 'Укажите ник блогера' });
     try {
-      const dup = await pool.query('select id, data, manager from crm.bloggers where nick=$1 and not deleted limit 1', [nick]);
+      const cand = [nickOf(body.instagram), nickOf(body.tiktok), nick].filter(Boolean);
+      const dup = await pool.query(`select b.id, b.data, b.manager from (${NICK_VARIANTS_SQL}) v join crm.bloggers b on b.id = v.id where v.n = any($1) limit 1`, [cand]);
       if (dup.rows[0]) return res.status(409).json({ error: 'Такой блогер уже есть — ведёт ' + (managerName(dup.rows[0].manager) || 'никто'), id: dup.rows[0].id });
       const id = require('crypto').randomUUID();
       const now = new Date().toISOString();
@@ -415,6 +420,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      const idx = new Map(); for (const r of (await client.query(NICK_VARIANTS_SQL)).rows) if (!idx.has(r.n)) idx.set(r.n, r.id);
       for (const [i, row] of rows.entries()) {
         const g = f => col[f] ? String(row[col[f]] ?? '').trim() : '';
         let ig = g('instagram_url'), tt = g('tiktok_url');
@@ -423,7 +429,8 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
         const nick = nickOf(ig) || nickOf(tt);
         let ex = null;
         if (g('id')) ex = (await client.query('select id, data, manager from crm.bloggers where id=$1', [g('id')])).rows[0];
-        if (!ex && nick) ex = (await client.query('select id, data, manager from crm.bloggers where nick=$1 and not deleted limit 1', [nick])).rows[0];
+        if (!ex) { const hit = [nickOf(ig), nickOf(tt), nick].filter(Boolean).map(n => idx.get(n)).find(Boolean);
+          if (hit) ex = (await client.query('select id, data, manager from crm.bloggers where id=$1', [hit])).rows[0]; }
         if (!ex && !nick) { skipped++; if (errors.length < 20) errors.push(`строка ${i + 2}: нет ссылки`); continue; }
         const b = ex ? ex.data : { id: require('crypto').randomUUID(), status: 'new', created_at: now, batch_id: batchId, created_by: req.session.name || null, in_work: false };
         if (nm) b.name = nm; else if (!b.name) b.name = '@' + nick;
@@ -443,6 +450,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
         const nk = nickOf(b.instagram_url) || nickOf(b.tiktok_url) || nick;
         if (ex) { await client.query('update crm.bloggers set data=$2, status=$3, manager=$4, nick=$5, search=$6, updated_at=now(), deleted=false where id=$1', [ex.id, b, b.status, manager, nk, searchOf(b)]); updated++; }
         else { await client.query('insert into crm.bloggers(id,data,status,manager,nick,search) values ($1,$2,$3,$4,$5,$6)', [b.id, b, b.status, manager, nk, searchOf(b)]); added++; }
+        for (const n of [nickOf(b.instagram_url), nickOf(b.tiktok_url), nk]) if (n && !idx.has(n)) idx.set(n, ex ? ex.id : b.id);
       }
       await client.query("insert into crm.items(collection,id,data) values ('batches',$1,$2)", [batchId, { id: batchId, name: req.file.originalname, created_at: now, count: added, by: req.session.name }]);
       await client.query('COMMIT');
