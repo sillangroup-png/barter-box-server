@@ -965,6 +965,9 @@ const MICRO_SKU_CATALOG = [
   {group:"Декор", name:"Матирующие салфетки для лица Matte Touch Blotting Paper", code:"4650358455920"},
   {group:"Декор", name:"Термотушь для ресниц, бургунди", code:"4620400210104"},
   {group:"Декор", name:"Палетка теней, бургунди", code:"4620400207302"},
+  {group:"Декор", name:"Палетка 4в1 для скульптурирования лица (компактная)", code:"4620400204646"},
+  {group:"Декор", name:"BB-крем Invisible Skin, 01 (ББ / ВВ крем)", code:"4620400203571"},
+  {group:"Декор", name:"BB-крем Invisible Skin, 02 (ББ / ВВ крем)", code:"4620400203588"},
   {group:"Декор", name:"Lip Combo 1 (набор для губ)", code:"2000000038353"},
   {group:"Декор", name:"Lip Combo 2 (набор для губ)", code:"2000000038360"},
   {group:"Декор", name:"Lip Combo 3 (набор для губ)", code:"2000000038377"},
@@ -2684,11 +2687,16 @@ const MICRO_PLAN_NEW_MANAGER_V3 = 70, MICRO_INT_PLAN_NEW_MANAGER_V3 = 100;
 // Товар узнаём по штрихкоду (ШК) интеграции, если ШК нет — по названию. Luminous = палетка теней бургунди.
 const MONTH_PLAN_PRODUCTS = [
   {k:"vitc", t:"Vitamin C", bc:["4650358457580","SKUA000851100","2000000041278","2000000035215","4650358458891","4650358455579","SKUA000677100","4650358450284","4650358455500","4650195824316","SKUA000677600"], re:/витамин|vitamin|энзим/i},
-  {k:"pal4", t:"Палетка 4в1", bc:["4620400204646"], re:/4\s*в\s*1|4\s*in\s*1/i},
+  {k:"pal4", t:"Палетка 4в1", bc:["4620400204646"], re:/4\s*в\s*1|4\s*in\s*1|скульптурир/i},
   {k:"atopyx", t:"Atopyx", bc:["4620400203465","SKUA000935800","4620400204301"], re:/atopyx|атопи/i},
   {k:"lum", t:"Luminous", bc:["4620400207302"], re:/luminous|люминус|палетк[а-я]* теней/i},
   {k:"sos", t:"SOS-стик", bc:["4620400208330"], re:/s\.?o\.?s|сухой кожи|сухих участков/i},
   {k:"bb", t:"ББ-крем", bc:["4620400203571","4620400203588"], re:/(^|[^a-zа-яё])(bb|бб|вв)([^a-zа-яё]|$)|invisible skin/i}];
+// 04.12.2026: товар вписан словами («бб крем 02», «палетка 4в1») — сами ставим ШК, себестоимость подтянется по ШК.
+function skuGuessByText(t){ t = String(t||""); if(!t.trim()) return null;
+  if(/(^|[^a-zа-яё])(bb|бб|вв)([^a-zа-яё]|$)|invisible skin/i.test(t)) return /(^|\D)0?2(\D|$)/.test(t.replace(/\d+\s*мл/ig,"")) ? {code:"4620400203588", name:"BB-крем Invisible Skin, 02 (ББ / ВВ крем)"} : {code:"4620400203571", name:"BB-крем Invisible Skin, 01 (ББ / ВВ крем)"};
+  if(/4\s*в\s*1|4\s*in\s*1|скульптурир/i.test(t)) return {code:"4620400204646", name:"Палетка 4в1 для скульптурирования лица (компактная)"};
+  return null; }
 function monthPlanProductOf(d){
   const codes = String(d.barcode||"").split(/[\s,;]+/).filter(Boolean);
   return MONTH_PLAN_PRODUCTS.find(p=> codes.some(c=> p.bc.includes(c))) || MONTH_PLAN_PRODUCTS.find(p=> p.re.test(String(d.product||""))) || null;
@@ -9400,6 +9408,7 @@ function modalMicroDeal(existing, prefill){
     const apply = ()=>{ let sum = 0; for(const c of codes){ const pr = (PROD.list||[]).find(p=> String(p.article||"").trim()===c || String(p.sku||"").trim()===c); if(pr && Number(pr.cost)>0) sum += Number(pr.cost); }
       const cur = Number(mmCost.value)||0; if(sum > 0 && (!cur || mmCost.dataset.auto===String(cur))){ mmCost.value = Math.round(sum); mmCost.dataset.auto = String(Math.round(sum)); } };
     if(PROD.list) apply(); else if(!PROD.loading) prodLoad().then(apply).catch(()=>{}); };
+  if(mmBc && !mmBc.value.trim()){ const g = skuGuessByText((document.getElementById("mm-product")||{}).value); if(g) mmBc.value = g.code; }
   if(mmBc){ mmBc.addEventListener("change", mmAutoCost); if(!(Number(d.productCost)>0)) setTimeout(mmAutoCost, 0); }
   // 24.11.2026: появилась ссылка на видео → статус «опубликовано».
   ["mm-reels-link","mm-tt-link"].forEach(id=>{ const el = document.getElementById(id); if(el) el.addEventListener("input", ()=>{ const vs = document.getElementById("mm-video-status"); if(el.value.trim() && vs) vs.value = "опубликовано"; }); });
@@ -9409,6 +9418,7 @@ function modalMicroDeal(existing, prefill){
       const all = microSkuAll(); let hit = all.find(x=> val === x.name+" — "+x.code);
       if(!hit){ const pr = (typeof prodRows==="function" ? prodRows() : []).filter(x=> x.code && String(x.name||"").trim().toLowerCase()===val.toLowerCase()); if(pr.length===1) hit = {name:pr[0].name, code:pr[0].code}; }
       if(!hit){ const ex = all.filter(x=> String(x.name||"").trim().toLowerCase()===val.toLowerCase()); if(ex.length===1) hit = ex[0]; }
+      if(!hit) hit = skuGuessByText(val);
       if(!hit) return;
       pn.value = hit.name; const bc = document.getElementById("mm-barcode"); const cur = bc.value.split(/[,;\s]+/).map(c=>c.trim()).filter(Boolean);
       if(!cur.includes(hit.code)) bc.value = (cur.length && !/ — /.test(val) ? cur.concat(hit.code) : [hit.code]).join(",");
@@ -9577,8 +9587,9 @@ function modalMicroMore(src){
       await withBusy(btn, async ()=>{
         for(const r of ready){
           const v = String(r.product).trim(); let name = v, code = "";
-          const hit = all.find(x=> v === x.name+" — "+x.code) || all.find(x=> v === x.code);
+          const hit = all.find(x=> v === x.name+" — "+x.code) || all.find(x=> v === x.code) || skuGuessByText(v);
           if(hit){ name = hit.name; code = hit.code; }
+          if(code && !PROD.list){ try{ await prodLoad(); }catch(_){} }
           const pr = code && PROD.list ? PROD.list.find(p=> String(p.article||"").trim()===code || String(p.sku||"").trim()===code) : null;
           await Api.createMicroDeal(Object.assign({}, base, { product:name, barcode:code, productCost: pr && Number(pr.cost)>0 ? Math.round(Number(pr.cost)) : 0,
             cost: Number(r.cost)||0, plannedDate:r.date, paymentStatus:"не оплачено", videoStatus: MICRO_VIDEO_STATUSES[0], productStatus: MICRO_PRODUCT_STATUSES[0] }));
