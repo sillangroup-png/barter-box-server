@@ -1031,9 +1031,13 @@ app.post("/api/auth/login", (req,res)=>{
     const token = signSession({role:"marketer", name: acc.name, canExport: EXPORT_NAMES.has(acc.name), lvl: acc.lvl, team: accountsMod.teamOf(acc.name)});
     return res.json({ok:true, token, role:"marketer", name: acc.name, canExport: EXPORT_NAMES.has(acc.name)});
   }
-  if(ACCOUNTS && actor && ACCOUNTS.hasPassword(actor)) return res.status(403).json({error: actor + " входит по своему логину и паролю, не через общий"});
+  // 04.12.2026 (Нина): в окне «Менеджер / логист» снова общий логин/пароль для всех — любое имя,
+  // как было до личных учёток. Ограничение «входи по своему логину» оставлено только для маркетолога.
   const personalNames = new Set(PERSONAL_USERS.filter(u=>u.login && u.password).map(u=>u.name));
-  if(personalNames.has(actor)) return res.status(403).json({error: actor + " входит по своему логину и паролю, не через общий"});
+  if(role !== "manager"){
+    if(ACCOUNTS && actor && ACCOUNTS.hasPassword(actor)) return res.status(403).json({error: actor + " входит по своему логину и паролю, не через общий"});
+    if(personalNames.has(actor)) return res.status(403).json({error: actor + " входит по своему логину и паролю, не через общий"});
+  }
   // Логин маркетолога "только просмотр" (см. MARKETER_VIEWERS) — отдельные учётки, которые
   // проверяем ДО основного логина/пароля роли, чтобы не требовать заодно настройки основного.
   if(role === "marketer"){
