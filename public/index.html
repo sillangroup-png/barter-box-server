@@ -3617,7 +3617,7 @@ function renderLogin(){
     document.querySelectorAll(".role-btn").forEach(b=>b.classList.remove("selected"));
     document.getElementById(id).classList.add("selected");
   }
-const STAFF_GROUPS = [["Менеджеры",["Камила","Зарина","Марина","Сабрина","Надира","Мадина","Оксана","Анастасия","Ажар"]],["Тимлид",["Анеля"]],["Руководство",["Сауле","Мария"]],["Крупные",["Ольга","Алтынай","Айгерим"]],["Свой логин",["Нина","Сая"]]];
+const STAFF_GROUPS = [["Менеджеры",["Камила","Зарина","Марина","Сабрина","Надира","Мадина","Оксана","Анастасия","Ажар"]],["Тимлид",["Анеля"]],["Руководство",["Сауле","Мария"]],["Крупные",["Ольга","Алтынай","Айгерим"]],["Старшие",["Нина","Сая"]]];
   function renderStaffLoginForm(role){
     selectRoleBtn(role==="manager" ? "pick-manager" : "pick-marketer");
     const body = document.getElementById("login-body");
@@ -3632,8 +3632,8 @@ const STAFF_GROUPS = [["Менеджеры",["Камила","Зарина","Ма
       </div>
       <div class="field" style="text-align:left">
         <label>Ваше имя</label>
-        <select id="staff-actor-input"><option value="">— выберите —</option>${STAFF_GROUPS.map(([g,names])=>`<optgroup label="${g}">${names.map(n=>`<option value="${escapeHtml(n)}"${n===UI.actorName?" selected":""}>${escapeHtml(n)}${g==="Свой логин"?" — по своему логину":""}</option>`).join("")}</optgroup>`).join("")}</select>
-        <div class="login-hint" style="text-align:left;margin-top:4px">У кого личная учётка — свой логин и пароль, имя выбирать не нужно.</div>
+        <select id="staff-actor-input"><option value="">— выберите —</option>${STAFF_GROUPS.map(([g,names])=>`<optgroup label="${g}">${names.map(n=>`<option value="${escapeHtml(n)}"${n===UI.actorName?" selected":""}>${escapeHtml(n)}</option>`).join("")}</optgroup>`).join("")}</select>
+        <div class="login-hint" style="text-align:left;margin-top:4px">Общий логин и пароль логистов — выберите своё имя. Личный логин тоже подходит.</div>
       </div>
       <button class="btn btn-primary" id="staff-login-btn" style="width:100%;justify-content:center">Войти</button>
     `;
