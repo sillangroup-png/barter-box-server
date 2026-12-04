@@ -11505,24 +11505,33 @@ function wireContracts(){
 // 24.11.2026: базовое ТЗ → блогеру в WhatsApp (ссылкой), в интеграции фиксируется, какое ТЗ и когда ушло.
 function modalSendTz(tzId){
   const x = (TZT||[]).find(t=> t.id===tzId); if(!x) return;
-  const S = { nick:"", dealId:null };
-  openModal(`<h3 style="margin:0 0 2px">📝 Отправить ТЗ блогеру</h3><div class="mut" style="font-size:12px;margin-bottom:8px">«${escapeHtml(x.hook||"")}» · ${escapeHtml(x.family||"")} — уйдёт ссылкой в WhatsApp с номера менеджера; в интеграции запишется, какое ТЗ отправлено.</div>
+  const S = { nick:"", dealId:null, phone:"" };
+  openModal(`<h3 style="margin:0 0 2px">📝 Отправить ТЗ блогеру</h3><div class="mut" style="font-size:12px;margin-bottom:8px">«${escapeHtml(x.hook||"")}» · ${escapeHtml(x.family||"")} — уйдёт ссылкой в WhatsApp с номера менеджера; если выбрана интеграция, в ней запишется, какое ТЗ отправлено.</div>
     <div class="field"><label>Блогер</label><input id="st-nick" list="st-nicks" autocomplete="off" placeholder="начните вводить ник"><datalist id="st-nicks">${bbNickOptions().map(n=>`<option value="${escapeHtml(n)}">`).join("")}</datalist></div>
     <div id="st-body"></div>`);
   bbModalWidth(560);
   const $ = id=> document.getElementById(id);
+  const defText = `Добрый день! Отправляем техническое задание${x.family?" — "+escapeHtml(x.family):""}. Посмотрите, пожалуйста, и подтвердите 🙏`;
   const paint = ()=>{ const box = $("st-body"); if(!S.nick){ box.innerHTML = ""; return; }
-    const deals = bbDealsFor(S.nick); if(!deals.length){ box.innerHTML = `<div style="font-size:12.5px;color:#9A6400;margin-top:6px">У блогера нет интеграции в Barter Box — номер и ТЗ записываются в неё. Заведите интеграцию.</div>`; return; }
-    if(!S.dealId || !deals.some(d=> d.id===S.dealId)) S.dealId = (deals.find(d=> !microDealPublished(d)) || deals[0]).id;
-    const d = deals.find(z=> z.id===S.dealId);
-    box.innerHTML = `<div class="field"><label>Интеграция</label><select id="st-deal">${deals.map(z=>`<option value="${z.id}" ${z.id===S.dealId?"selected":""}>${escapeHtml(bbDealLine(z).replace(/<[^>]+>/g,""))}</option>`).join("")}</select></div>
-      <div class="mut" style="font-size:12px">${d.phone ? "Номер: "+escapeHtml(d.phone) : `<span style="color:var(--bad)">В интеграции нет телефона — впишите его в карточку</span>`}${d.tz ? " · сейчас ТЗ: «"+escapeHtml(d.tz)+"»" : ""}</div>
-      <div class="field" style="margin-top:8px"><label>Текст сообщения</label><textarea id="st-text" rows="3" class="pv-inp" style="width:100%;height:auto;padding:8px 10px">Добрый день! Отправляем техническое задание${x.family?" — "+escapeHtml(x.family):""}. Посмотрите, пожалуйста, и подтвердите 🙏</textarea><div class="mut" style="font-size:11.5px">Ссылка на ТЗ добавится сама.</div></div>
-      <div class="modal-actions"><button class="btn" onclick="closeModal()">Отмена</button><button class="btn btn-primary" id="st-send" ${d.phone?"":"disabled"}>Отправить</button></div>`;
+    const deals = bbDealsFor(S.nick);
+    if(S.dealId===null) S.dealId = deals.length ? (deals.find(d=> !microDealPublished(d)) || deals[0]).id : 0;
+    if(S.dealId && !deals.some(d=> d.id===S.dealId)) S.dealId = 0;
+    const d = S.dealId ? deals.find(z=> z.id===S.dealId) : null;
+    if(!d && !S.phone){ const withPhone = deals.find(z=> z.phone); if(withPhone) S.phone = withPhone.phone; }
+    const prevText = $("st-text") ? $("st-text").value : defText;
+    box.innerHTML = `<div class="field"><label>Интеграция</label><select id="st-deal"><option value="0" ${!S.dealId?"selected":""}>— Без интеграции (просто отправить ТЗ) —</option>${deals.map(z=>`<option value="${z.id}" ${z.id===S.dealId?"selected":""}>${escapeHtml(bbDealLine(z).replace(/<[^>]+>/g,""))}</option>`).join("")}</select></div>
+      ${d ? `<div class="mut" style="font-size:12px">${d.phone ? "Номер: "+escapeHtml(d.phone) : `<span style="color:var(--bad)">В интеграции нет телефона — впишите его в карточку</span>`}${d.tz ? " · сейчас ТЗ: «"+escapeHtml(d.tz)+"»" : ""}</div>`
+          : `<div class="field"><label>Номер WhatsApp</label><input id="st-phone" class="pv-inp" style="width:100%" placeholder="+7 7__ ___ __ __" value="${escapeHtml(S.phone)}"></div><div class="mut" style="font-size:12px">ТЗ уйдёт по номеру и ни к какой интеграции не запишется.</div>`}
+      <div class="field" style="margin-top:8px"><label>Текст сообщения</label><textarea id="st-text" rows="3" class="pv-inp" style="width:100%;height:auto;padding:8px 10px">${prevText}</textarea><div class="mut" style="font-size:11.5px">Ссылка на ТЗ добавится сама.</div></div>
+      <div class="modal-actions"><button class="btn" onclick="closeModal()">Отмена</button><button class="btn btn-primary" id="st-send" ${d && !d.phone ? "disabled" : ""}>Отправить</button></div>`;
     $("st-deal").onchange = ()=>{ S.dealId = +$("st-deal").value; paint(); };
-    $("st-send").onclick = async (e)=>{ try{ const r = await withBusy(e.target, ()=> apiFetch("/api/coord/send-tz", {method:"POST", headers:jsonHeaders, body:JSON.stringify({dealId:S.dealId, tzId:x.id, text:$("st-text").value})})); closeModal(); toast("ТЗ отправлено блогеру ✓ ("+(r.via||"")+")"); DataManager.refresh().then(()=> render()).catch(()=>{}); }catch(err){ toast("Не отправилось: "+err.message, true); } };
+    if($("st-phone")) $("st-phone").oninput = ()=>{ S.phone = $("st-phone").value; };
+    $("st-send").onclick = async (e)=>{
+      const body = S.dealId ? {dealId:S.dealId, tzId:x.id, text:$("st-text").value} : {dealId:0, tzId:x.id, text:$("st-text").value, phone:S.phone, nick:S.nick};
+      if(!S.dealId && !String(S.phone).replace(/\D/g,"")){ toast("Укажите номер WhatsApp блогера", true); return; }
+      try{ const r = await withBusy(e.target, ()=> apiFetch("/api/coord/send-tz", {method:"POST", headers:jsonHeaders, body:JSON.stringify(body)})); closeModal(); toast("ТЗ отправлено блогеру ✓ ("+(r.via||"")+")"); DataManager.refresh().then(()=> render()).catch(()=>{}); }catch(err){ toast("Не отправилось: "+err.message, true); } };
   };
-  $("st-nick").onchange = ()=>{ S.nick = bbNickNorm($("st-nick").value); S.dealId = null; paint(); };
+  $("st-nick").onchange = ()=>{ S.nick = bbNickNorm($("st-nick").value) || $("st-nick").value.trim(); S.dealId = null; S.phone = ""; paint(); };
 }
 
 // 27.11.2026 (Нина): «Артикулы» — к ШК товара привязан артикул Kaspi (номер карточки на kaspi.kz).
