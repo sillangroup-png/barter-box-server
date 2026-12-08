@@ -77,7 +77,10 @@ function createClient({getState,persist,fetchImpl=fetch,env=process.env}){
    const row=store().find(r=>String(r.integrationId)===iid&&r.status!=='cancelled');
    if(row){(row.removedVersionIds||(row.removedVersionIds=[])).push(vid);if(row.approvedVersionId===vid)Object.assign(row,{status:'received',approvedVersionId:null,readyNextAt:0});}
    let actor=req.session.name||'общий вход';try{actor=req.session.name||decodeURIComponent(req.headers['x-actor']||'')||actor}catch{}
-   const af=getState().automationFlow;(af.events||(af.events=[])).push({id:crypto.randomUUID(),at:new Date().toISOString(),actor,action:'brief.removed',entityId:deal.id,versionId:vid,title:v.title});
+   const reason=String(req.body?.reason||'').trim().slice(0,1000);const at=new Date().toISOString();
+   const rj={at,by:actor,reason,title:v.title||'ТЗ',versionId:vid,integrationId:iid,nick:String(deal.instagramAccount||deal.blogerName||deal.blogerLogin||'').replace(/^https?:\/\/(www\.)?instagram\.com\//,'').replace(/[/?].*$/,'').replace(/^@/,''),manager:deal.responsible||'',product:deal.product||'',pdf:(v.files&&v.files.pdf)||''};
+   if(reason){(deal.flowBriefRejections||(deal.flowBriefRejections=[])).push(rj);if(deal.flowBriefRejections.length>20)deal.flowBriefRejections.splice(0,deal.flowBriefRejections.length-20);addRej(rj);}
+   const af=getState().automationFlow;(af.events||(af.events=[])).push({id:crypto.randomUUID(),at,actor,action:'brief.removed',entityId:deal.id,versionId:vid,title:v.title,reason});
    persist();res.json({ok:true,approved:deal.flowBriefHistory,approvedId:deal.flowBriefApprovedVersionId||''});}catch(e){res.status(400).json({error:e.message})}});
   // Очередь ТЗ для вкладки «База ТЗ» (23.11.2026): запросы и отправки — без ссылок на файлы и телефонов.
   // 27.11.2026: запросы ТЗ — менеджер свои, тимлид своей команды, Нина и руководство все.
@@ -94,6 +97,10 @@ function createClient({getState,persist,fetchImpl=fetch,env=process.env}){
   const ULEAD=['aneljan','anelya','anelia','anel','saya','saule'];
   const {briefLeadOf}=require('./brief-delivery');
   const uApprover=a=>{a=String(a||'').toLowerCase();return ULEAD.includes(a)?'Сауле':briefLeadOf(UA[a]||a);};
+  // 08.12.2026 (Нина): причина отклонения ТЗ — в истории интеграции и общем списке «Отклонено»
+  const rejList=()=>{const af=getState().automationFlow;return af.briefRejections||(af.briefRejections=[]);};
+  const addRej=r=>{const l=rejList();l.push(r);if(l.length>500)l.splice(0,l.length-500);};
+  app.get('/api/automation/brief-rejections',requireAuth,staff,(req,res)=>{res.json({items:rejList().slice(-300).reverse()});});
   const uDec=()=>{const af=getState().automationFlow;return af.unlinkedDecisions||(af.unlinkedDecisions={});};
   app.get('/api/automation/brief-unlinked',requireAuth,staff,async(req,res)=>{try{const j=await bridge('/review',{});const dec=uDec();
    res.json({...j,items:(j.items||[]).filter(u=>!(dec[u.briefId]&&dec[u.briefId].status==='rejected')).map(u=>({...u,approver:uApprover(u.author),decision:dec[u.briefId]||null}))});}catch(e){res.status(502).json({error:e.message,items:[]})}});
@@ -102,8 +109,10 @@ function createClient({getState,persist,fetchImpl=fetch,env=process.env}){
    let actor=req.session.name||'';try{actor=req.session.name||decodeURIComponent(req.headers['x-actor']||'')||actor}catch{}
    const j=await bridge('/review',{});const u=(j.items||[]).find(x=>x.briefId===briefId);if(!u)return res.status(404).json({error:'ТЗ не найдено'});
    const ap=uApprover(u.author);if(!['Нина','Сауле'].includes(actor)&&actor!==ap)return res.status(403).json({error:'Утверждает '+ap});
-   const rec={status:d==='approve'?'approved':'rejected',by:actor,at:new Date().toISOString()};uDec()[briefId]=rec;
-   const af=getState().automationFlow;(af.events||(af.events=[])).push({id:crypto.randomUUID(),at:rec.at,actor,action:'brief.unlinked.'+rec.status,briefId,handle:u.handle});
+   const reason=d==='reject'?String(req.body?.reason||'').trim().slice(0,1000):'';
+   const rec={status:d==='approve'?'approved':'rejected',by:actor,at:new Date().toISOString(),...(reason?{reason}:{})};uDec()[briefId]=rec;
+   if(d==='reject')addRej({at:rec.at,by:actor,reason,title:u.hook?('«'+String(u.hook).slice(0,80)+'»'):'ТЗ без интеграции',briefId,nick:String(u.handle||'').replace(/^@/,''),manager:(UA[String(u.author||'').toLowerCase()]||String(u.author||'')),product:u.product||''});
+   const af=getState().automationFlow;(af.events||(af.events=[])).push({id:crypto.randomUUID(),at:rec.at,actor,action:'brief.unlinked.'+rec.status,briefId,handle:u.handle,...(reason?{reason}:{})});
    persist();res.json({ok:true,decision:rec});}catch(e){res.status(400).json({error:e.message})}});
   app.post('/api/automation/brief-attach',requireAuth,staff,async(req,res)=>{try{
    const briefId=String(req.body?.briefId||''),iid=String(req.body?.integrationId||'');const {large,deal}=findDeal(iid);if(!deal)return res.status(404).json({error:'Интеграция не найдена'});

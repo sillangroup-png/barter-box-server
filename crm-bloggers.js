@@ -354,6 +354,49 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     finally { client.release(); }
   });
 
+  // ---------- 08.12.2026 (Нина): дубли пресекаем жёстко — точный ник и «почти такой же» (одна буква, точка/подчёркивание) ----------
+  const lev1 = (a, b) => { if (a === b) return true; const la = a.length, lb = b.length; if (Math.abs(la - lb) > 1) return false;
+    let i = 0, j = 0, d = 0; while (i < la && j < lb) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false; if (la > lb) i++; else if (lb > la) j++; else { i++; j++; } } return d + (la - i) + (lb - j) <= 1; };
+  const squash = n => String(n || '').replace(/[._]/g, '');
+  let nickCache = { at: 0, rows: [] };
+  async function nickRows(db) { if (Date.now() - nickCache.at < 30000) return nickCache.rows; const r = await (db || pool).query(NICK_VARIANTS_SQL); nickCache = { at: Date.now(), rows: r.rows }; return r.rows; }
+  async function findSimilar(cands, db, exceptId) {
+    const rows = await nickRows(db); const out = new Map();
+    for (const c of cands.filter(Boolean)) { const sc = squash(c); if (sc.length < 5) continue;
+      for (const r of rows) { if (r.id === exceptId || out.has(r.id)) continue; const sr = squash(r.n); if (sr === sc || (sr.length >= 5 && lev1(sr, sc))) out.set(r.id, r.n); } }
+    if (!out.size) return [];
+    const q = await (db || pool).query('select id, manager, nick from crm.bloggers where id = any($1) and not deleted limit 5', [[...out.keys()]]);
+    return q.rows.map(x => ({ id: x.id, nick: x.nick || out.get(x.id), manager: managerName(x.manager) || null }));
+  }
+  app.get('/api/crm/check-nick', requireAuth, async (req, res) => {
+    if (!canStaff(req) || !need(res)) return;
+    try {
+      const cands = [nickOf(req.query.ig), nickOf(req.query.tt), String(req.query.name || '').trim().replace(/^@/, '').toLowerCase() || null].filter(Boolean);
+      if (!cands.length) return res.json({ exact: null, similar: [] });
+      const d = await pool.query(`select b.id, b.nick, b.manager from (${NICK_VARIANTS_SQL}) v join crm.bloggers b on b.id = v.id where v.n = any($1) limit 1`, [cands]);
+      const exact = d.rows[0] ? { id: d.rows[0].id, nick: d.rows[0].nick, manager: managerName(d.rows[0].manager) || null } : null;
+      res.json({ exact, similar: exact ? [] : await findSimilar(cands) });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  // удалить одного: тимлиды — любого, менеджер — своего; вернуть — тем же
+  app.delete('/api/crm/bloggers/:id', requireAuth, async (req, res) => {
+    if (!canStaff(req) || !need(res) || !(await requireCutover(res))) return;
+    try {
+      const r = (await pool.query('select id, manager, data from crm.bloggers where id=$1 and not deleted', [req.params.id])).rows[0];
+      if (!r) return res.status(404).json({ error: 'Блогер не найден' });
+      const mine = managerName(r.manager) === req.session.name || (r.data && r.data.created_by === req.session.name);
+      if (!canExportReq(req) && !mine) return res.status(403).json({ error: 'Удалить можно только своего блогера — чужого удаляет тимлид' });
+      await pool.query("update crm.bloggers set deleted=true, updated_at=now(), data = data || jsonb_build_object('deleted_by',$2::text,'deleted_at',now()::text) where id=$1", [r.id, req.session.name]);
+      nickCache.at = 0; res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  app.post('/api/crm/bloggers/:id/restore', requireAuth, async (req, res) => {
+    if (!canStaff(req) || !need(res)) return;
+    try { const r = await pool.query("update crm.bloggers set deleted=false, updated_at=now() where id=$1 and data->>'deleted_by' = $2 returning id", [req.params.id, req.session.name]);
+      if (!r.rowCount && canExportReq(req)) await pool.query('update crm.bloggers set deleted=false, updated_at=now() where id=$1', [req.params.id]);
+      nickCache.at = 0; res.json({ ok: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // ---------- Новый блогер (с проверкой дубля по нику) ----------
   app.post('/api/crm/bloggers', requireAuth, async (req, res) => {
     if (!canStaff(req) || !need(res) || !(await requireCutover(res))) return;
@@ -364,7 +407,8 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     try {
       const cand = [nickOf(body.instagram), nickOf(body.tiktok), nick].filter(Boolean);
       const dup = await pool.query(`select b.id, b.data, b.manager from (${NICK_VARIANTS_SQL}) v join crm.bloggers b on b.id = v.id where v.n = any($1) limit 1`, [cand]);
-      if (dup.rows[0]) return res.status(409).json({ error: 'Такой блогер уже есть — ведёт ' + (managerName(dup.rows[0].manager) || 'никто'), id: dup.rows[0].id });
+      if (dup.rows[0]) return res.status(409).json({ error: 'Такой блогер уже есть — ведёт ' + (managerName(dup.rows[0].manager) || 'никто'), id: dup.rows[0].id, code: 'exact' });
+      if (!body.notSimilar) { const sim = await findSimilar(cand); if (sim.length) return res.status(409).json({ error: 'Похожий ник уже есть: ' + sim.map(x => '@' + x.nick + (x.manager ? ' (' + x.manager + ')' : '')).join(', '), code: 'similar', similar: sim }); }
       const id = require('crypto').randomUUID();
       const now = new Date().toISOString();
       const mName = str(body.manager) || req.session.name || null; const manager = managerKey(mName);
@@ -382,7 +426,8 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
       b.cpv_tiktok = b.price_tiktok && b.tiktok_avg_reach ? +(b.price_tiktok / b.tiktok_avg_reach).toFixed(2) : null;
       b.cpv_both = b.price_both && (b.instagram_avg_reach || b.tiktok_avg_reach) ? +(b.price_both / ((b.instagram_avg_reach || 0) + (b.tiktok_avg_reach || 0))).toFixed(2) : null;
       b.cpv_stories = b.price_stories && (b.stories_avg_reach || b.instagram_avg_reach) ? +(b.price_stories / (b.stories_avg_reach || b.instagram_avg_reach)).toFixed(2) : null;
-      await pool.query('insert into crm.bloggers(id,data,status,manager,nick,search) values ($1,$2,$3,$4,$5,$6)', [id, b, st0, manager, nick, searchOf(b)]);
+      if (body.notSimilar) b.not_similar_confirmed_by = req.session.name || null;
+      await pool.query('insert into crm.bloggers(id,data,status,manager,nick,search) values ($1,$2,$3,$4,$5,$6)', [id, b, st0, manager, nick, searchOf(b)]); nickCache.at = 0;
       await pool.query('insert into crm.status_log(blogger_id,status,actor) values ($1,$2,$3)', [id, st0, req.session.name || null]);
       const row = await pool.query('select id, data, status, manager, nick from crm.bloggers where id=$1', [id]);
       res.json(view(row.rows[0]));
@@ -416,7 +461,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     if (!col.instagram_url && !col.tiktok_url && !col.id && !col.name) return res.status(400).json({ error: 'Не нашла колонки со ссылками — скачайте «Шаблон»' });
     const lead = canExportReq(req);
     const batchId = require('crypto').randomUUID(); const now = new Date().toISOString();
-    let added = 0, updated = 0, skipped = 0; const errors = [];
+    let added = 0, updated = 0, skipped = 0; const errors = [], similarSkipped = [];
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -432,6 +477,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
         if (!ex) { const hit = [nickOf(ig), nickOf(tt), nick].filter(Boolean).map(n => idx.get(n)).find(Boolean);
           if (hit) ex = (await client.query('select id, data, manager from crm.bloggers where id=$1', [hit])).rows[0]; }
         if (!ex && !nick) { skipped++; if (errors.length < 20) errors.push(`строка ${i + 2}: нет ссылки`); continue; }
+        if (!ex) { const sim = await findSimilar([nickOf(ig), nickOf(tt), nick], client); if (sim.length) { skipped++; similarSkipped.push({ row: i + 2, nick, like: sim.map(x => '@' + x.nick + (x.manager ? ' (' + x.manager + ')' : '')).join(', ') }); continue; } }
         const b = ex ? ex.data : { id: require('crypto').randomUUID(), status: 'new', created_at: now, batch_id: batchId, created_by: req.session.name || null, in_work: false };
         if (nm) b.name = nm; else if (!b.name) b.name = '@' + nick;
         if (ig) b.instagram_url = ig; if (tt) b.tiktok_url = tt;
@@ -455,7 +501,7 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
       await client.query("insert into crm.items(collection,id,data) values ('batches',$1,$2)", [batchId, { id: batchId, name: req.file.originalname, created_at: now, count: added, by: req.session.name }]);
       await client.query('COMMIT');
       console.log(`CRM импорт ${req.file.originalname}: +${added}, обновлено ${updated}, пропущено ${skipped} — ${req.session.name}`);
-      res.json({ ok: true, added, updated, skipped, errors });
+      nickCache.at = 0; res.json({ ok: true, added, updated, skipped, errors, similarSkipped });
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); res.status(500).json({ error: e.message }); }
     finally { client.release(); }
   });
