@@ -11038,7 +11038,7 @@ async function tzEnsurePdf(id){
   const [lib, x] = await Promise.all([tzPdfLib(), apiFetch("/api/tz-texts/" + encodeURIComponent(id))]);
   const html = `<div style="font-family:Arial,sans-serif;font-size:11pt;line-height:1.45;color:#2B2228;width:180mm">
     <style>h1{font-size:17pt;margin:0 0 6px} h2{font-size:13pt;margin:16px 0 6px;color:#C2306F} h3{font-size:11.5pt;margin:12px 0 4px} p{margin:4px 0}
-    table{border-collapse:collapse;width:100%;margin:6px 0;font-size:9.5pt;page-break-inside:auto} tr{page-break-inside:avoid} th,td{border:1px solid #E7D3DC;padding:4px 6px;vertical-align:top;text-align:left} th{background:#FCE4EF} ul{margin:4px 0 4px 18px;padding:0}</style>
+    table{border-collapse:collapse;width:100%;table-layout:fixed;margin:6px 0;font-size:9.5pt;page-break-inside:auto} tr{page-break-inside:avoid} th,td{border:1px solid #E7D3DC;padding:4px 6px;vertical-align:top;text-align:left;white-space:normal!important;word-break:break-word;overflow-wrap:anywhere} th:first-child,td:first-child{width:20%} th{background:#FCE4EF} ul{margin:4px 0 4px 18px;padding:0}</style>
     <div style="color:#8A7B83;font-size:9.5pt;margin-bottom:10px;border-bottom:1px solid #F1E1E8;padding-bottom:8px">MIXIT KZ · техническое задание · ${escapeHtml(x.product||x.family||"")}</div>
     ${tzMdToHtml(x.text)}</div>`;
   const blob = await lib().set({ margin:[12,12,14,12], filename:"TZ_MIXIT.pdf", image:{type:"jpeg", quality:0.92}, html2canvas:{scale:2, useCORS:true, backgroundColor:"#ffffff"},
