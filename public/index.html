@@ -3567,6 +3567,7 @@ function ensureMonthInitialized(store, months){
 function gateClaim(){ try{ if(UI.authToken && !sessionStorage.getItem("bb_gate_claimed")) apiFetch("/api/gate/claim", {method:"POST", headers:jsonHeaders, body:"{}"}).then(()=>{ try{ sessionStorage.setItem("bb_gate_claimed","1"); }catch(e){} }).catch(()=>{}); }catch(e){} }
 function loadSession(){
   setTimeout(gateClaim, 1500);
+  setTimeout(()=>{ try{ if(UI.authToken && UI.role!=="driver" && typeof TZT!=="undefined" && TZT===null){ TZT = []; tztLoad(); } }catch(e){} }, 2500); // справочник ТЗ — сразу с утверждёнными ТЗ
   loadActor();
   try{
     const raw = localStorage.getItem(SESSION_KEY);
@@ -11017,7 +11018,8 @@ function tplTzBase(){
 }
 // ===== Утверждённые базовые ТЗ из Blogery Audit (файл Нины 23.11.2026) — открыть и скачать PDF =====
 let TZT = null;
-async function tztLoad(){ try{ TZT = await apiFetch("/api/tz-texts"); }catch(e){ TZT = []; } if(UI.tab==="tzBase") render(); }
+// 08.12.2026 (Нина): после загрузки «Базы ТЗ» перерисовываем и микро/средние — иначе новые ТЗ не появлялись в выборе ТЗ интеграции до перезахода
+async function tztLoad(){ try{ TZT = await apiFetch("/api/tz-texts"); }catch(e){ TZT = []; } if(["tzBase","microInfluencers","desk","influencers"].includes(UI.tab) && !document.getElementById("modal-back")) render(); }
 function tzMdToHtml(md){
   const inl = s=> escapeHtml(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*]+)\*/g, "$1<i>$2</i>");
   const L = String(md||"").replace(/\r/g,"").split("\n"); let out = [], i = 0;
@@ -11475,7 +11477,9 @@ function tzLibCatalog(base){
     for(const x of (typeof TZT!=="undefined" && TZT) || []){ const hook = String(x.hook||"").trim(); if(!hook) continue;
       const fam = String(x.family||"").trim(), prod = String(x.product||"").trim(), key = fam || prod || "Утверждённые ТЗ";
       let g = out.find(y=> nk(y.group)===nk(key) || (prod && nk(y.group)===nk(prod)) || (fam && String(y.match||"").toLowerCase().split("|").includes(nk(fam))));
-      if(!g){ g = {group:key, all:false, match:[fam, prod].filter(Boolean).join("|"), items:[]}; out.push(g); }
+      const sg = typeof skuGuessByText==="function" ? skuGuessByText(fam + " " + prod) : null; // ШК товара — чтобы ТЗ было «★ своим» в строке интеграции
+      if(!g){ g = {group:key, all:false, match:[fam, prod, sg && sg.code].filter(Boolean).join("|"), items:[]}; out.push(g); }
+      else if(sg && sg.code && !String(g.match||"").includes(sg.code)) g.match = [g.match, sg.code].filter(Boolean).join("|");
       if(!g.items.includes(hook)) g.items.push(hook); } }
   if(!TZLIB.length) return out;
   for(const x of TZLIB){ if(!x.tpl || x.status==="draft" || !x.hook) continue;
