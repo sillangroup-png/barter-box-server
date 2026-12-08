@@ -834,6 +834,9 @@ function activeIndexPath(){
 // после деплоя днями сидела на старой версии страницы (например, без колонки «ТЗ»).
 app.get(["/", "/index.html"], (req,res)=>{ res.set("Cache-Control", "no-cache"); res.sendFile(activeIndexPath()); });
 
+// 08.12.2026 (Нина): сайт не индексируется поисковиками
+app.get("/robots.txt", (req,res)=>{ res.type("text/plain").send("User-agent: *\nDisallow: /\n"); });
+app.use((req,res,next)=>{ res.set("X-Robots-Tag", "noindex, nofollow"); next(); });
 app.use("/uploads", express.static(UPLOADS_DIR, {maxAge: "30d"}));
 app.use(express.static(path.join(__dirname, "public")));
 

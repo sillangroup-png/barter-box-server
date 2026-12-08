@@ -353,7 +353,7 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
     if (fileUrl && transport() === "wazzup") {
       const r1 = await sendNow(d, text);
       try { const ch = await chanInfo(); await wazzupSend({ channelId: ch.id, chatType: "whatsapp", chatId: n, contentUri: fileUrl, crmMessageId: `bb-file-${d.id || "x"}-${Date.now()}` }); if (d.id) log(d.id, "out", `[вручную] ${r1.via}: ${text} (файл ${fileName || "PDF"})`); return r1.via + " · файлом"; }
-      catch (e) { await sendNow(d, fileUrl).catch(() => {}); if (d.id) log(d.id, "out", `[вручную] ${r1.via}: ${text}\n${fileUrl} (файл не прошёл: ${e.message})`); return r1.via + " · ссылкой"; }
+      catch (e) { if (d.id) log(d.id, "out", `[вручную] ${r1.via}: ${text} (PDF не прошёл: ${e.message})`); throw new Error("текст ушёл, а PDF WhatsApp не принял: " + e.message); } // 08.12.2026: ссылку на сайт блогерам не шлём
     }
     const full = fileUrl ? `${text}\n${fileUrl}` : text;
     const r = await sendNow(d, full); if (d.id) log(d.id, "out", `[вручную] ${r.via}: ${full}`); return r.via;
@@ -361,7 +361,7 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
   app.locals.bbSendToBlogger = sendToBlogger;
   app.locals.bbScope = (req) => paidScope(req);
   // Базовое ТЗ блогеру: ссылка на страницу ТЗ (без входа, подписанная), в интеграции фиксируется, какое ТЗ и когда ушло.
-  const TZ_KEY = crypto.createHash("sha256").update("bb-tz-link|" + (process.env.SESSION_SECRET || [process.env.MANAGER_PASSWORD, process.env.MARKETER_PASSWORD, process.env.ANNA_PASSWORD].filter(Boolean).join("|") || "barter-box-fallback-key")).digest();
+  const TZ_KEY = crypto.createHash("sha256").update("bb-tz-link-v2|" + (process.env.SESSION_SECRET || [process.env.MANAGER_PASSWORD, process.env.MARKETER_PASSWORD, process.env.ANNA_PASSWORD].filter(Boolean).join("|") || "barter-box-fallback-key")).digest();
   const tzSig = (id) => crypto.createHmac("sha256", TZ_KEY).update(String(id)).digest("hex").slice(0, 20);
   const tzPdf = require("./tz-pdf.js")(app, { getState, requireAuth, tzSig }); // 08.12.2026: ТЗ блогеру — PDF-файлом
   const escH = (t) => String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -378,7 +378,8 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
   }
   app.get("/tz/:id", (req, res) => {
     const x = (getState().tzTexts || []).find((t) => t.id === req.params.id);
-    if (!x || req.query.k !== tzSig(x.id)) return res.status(404).send("Ссылка устарела — попросите менеджера отправить ТЗ ещё раз");
+    // 08.12.2026 (Нина): старые ссылки закрыты (ключ сменён) — блогеру ТЗ теперь приходит PDF-файлом
+    if (!x || req.query.k !== tzSig(x.id)) { res.set("X-Robots-Tag", "noindex"); return res.status(404).send(`<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>ТЗ</title></head><body style="font-family:Arial,sans-serif;max-width:520px;margin:60px auto;padding:0 18px;color:#2B2228"><p>Эта ссылка больше не действует.</p><p>Техническое задание отправляется файлом PDF — попросите менеджера прислать его в WhatsApp.</p></body></html>`); }
     res.set("Cache-Control", "no-store"); res.set("X-Robots-Tag", "noindex");
     res.send(`<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>ТЗ MIXIT — ${escH(x.family || "")}</title><style>
       body{font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:15px;line-height:1.55;color:#2B2228;max-width:820px;margin:20px auto;padding:0 18px}
@@ -400,7 +401,8 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
         const text0 = String(b.text || "").trim() || `Добрый день! Отправляем техническое задание${x.family ? " — " + x.family : ""}. Посмотрите, пожалуйста, и подтвердите 🙏`;
         const who = (req.session && req.session.name) || "";
         const file0 = await tzPdf.pdfUrl(base0, x.id);
-        const r0 = file0 ? { via: await sendToBlogger({ phone: b.phone, dealId: null, text: text0, fileUrl: file0, fileName: "ТЗ MIXIT.pdf" }) } : await sendNow({ id: null, phone: b.phone, responsible: who }, `${text0}\n${link0}`);
+        if (!file0) return res.status(409).json({ error: "PDF ТЗ ещё не собран — обновите страницу и нажмите «Отправить» ещё раз" }); // 08.12.2026: только файлом, без ссылки на сайт
+        const r0 = { via: await sendToBlogger({ phone: b.phone, dealId: null, text: text0, fileUrl: file0, fileName: "ТЗ MIXIT.pdf" }) };
         st.tzFreeSends = [...(st.tzFreeSends || []), { at: new Date().toISOString(), by: who, nick: String(b.nick || "").slice(0, 80), phone: waNumber(b.phone), tzId: x.id, hook: x.hook || "" }].slice(-500);
         persist(); return res.json({ ok: true, via: r0.via, link: link0, free: true, pdf: !!file0 });
       }
@@ -409,7 +411,8 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
       const link = `${base}/tz/${encodeURIComponent(x.id)}?k=${tzSig(x.id)}`;
       const text = String(b.text || "").trim() || `Добрый день! Отправляем техническое задание${x.family ? " — " + x.family : ""}. Посмотрите, пожалуйста, и подтвердите 🙏`;
       const file = await tzPdf.pdfUrl(base, x.id); // 08.12.2026: есть PDF под текущий текст — шлём файлом, иначе ссылкой
-      const via = file ? await sendToBlogger({ phone: d.phone, dealId: d.id, text, fileUrl: file, fileName: "ТЗ MIXIT.pdf" }) : await sendToBlogger({ phone: d.phone, dealId: d.id, text: `${text}\n${link}` });
+      if (!file) return res.status(409).json({ error: "PDF ТЗ ещё не собран — обновите страницу и нажмите «Отправить» ещё раз" }); // 08.12.2026: только файлом, без ссылки на сайт
+      const via = await sendToBlogger({ phone: d.phone, dealId: d.id, text, fileUrl: file, fileName: "ТЗ MIXIT.pdf" });
       const now = new Date().toISOString();
       d.tz = x.hook || d.tz; d.tzBaseId = x.id; d.tzSentAt = now; d.tzSentBy = (req.session && req.session.name) || "";
       const r = IB()[waNumber(d.phone)]; if (r) { r.tzDoneAt = now; r.tzDoneBy = d.tzSentBy; }
