@@ -11045,8 +11045,20 @@ async function tzEnsurePdf(id){
     table{border-collapse:collapse;width:100%;table-layout:fixed;margin:6px 0;font-size:9.5pt;page-break-inside:auto} tr{page-break-inside:avoid} th,td{border:1px solid #E7D3DC;padding:4px 6px;vertical-align:top;text-align:left;white-space:normal!important;word-break:break-word;overflow-wrap:anywhere} th:first-child,td:first-child{width:20%} th{background:#FCE4EF} ul{margin:4px 0 4px 18px;padding:0}</style>
     <div style="color:#8A7B83;font-size:9.5pt;margin-bottom:10px;border-bottom:1px solid #F1E1E8;padding-bottom:8px">MIXIT KZ · техническое задание · ${escapeHtml(x.product||x.family||"")}</div>
     ${tzMdToHtml(x.text)}</div>`;
-  const blob = await lib().set({ margin:[12,12,14,12], filename:"TZ_MIXIT.pdf", image:{type:"jpeg", quality:0.92}, html2canvas:{scale:2, useCORS:true, backgroundColor:"#ffffff"},
-    jsPDF:{unit:"mm", format:"a4", orientation:"portrait"}, pagebreak:{mode:["css","legacy"], avoid:["tr","h2","h3"]} }).from(html).outputPdf("blob");
+  // 08.12.2026: «пустой белый PDF» — html2canvas снимал со сдвигом, если страница прокручена (окно/модалка). Снимаем с нуля и проверяем, что не пусто.
+  const sx = window.scrollX, sy = window.scrollY; window.scrollTo(0, 0);
+  const opts = { margin:[12,12,14,12], filename:"TZ_MIXIT.pdf", image:{type:"jpeg", quality:0.92},
+    html2canvas:{scale:2, useCORS:true, backgroundColor:"#ffffff", scrollX:0, scrollY:0, windowWidth:1200, windowHeight:1600},
+    jsPDF:{unit:"mm", format:"a4", orientation:"portrait"}, pagebreak:{mode:["css","legacy"], avoid:["tr","h2","h3"]} };
+  let blob;
+  try{
+    const worker = lib().set(opts).from(html);
+    const canvas = await worker.toCanvas().get("canvas");
+    const ctx = canvas.getContext("2d"), W = canvas.width, H = Math.min(canvas.height, 1600); let ink = 0;
+    for(let y = 20; y < H && ink < 50; y += 7){ const row = ctx.getImageData(0, y, W, 1).data; for(let i = 0; i < row.length; i += 40){ if(row[i] < 200 || row[i+1] < 200 || row[i+2] < 200) ink++; } }
+    if(ink < 50) throw new Error("PDF получился пустым — обновите страницу (Ctrl+F5) и попробуйте ещё раз");
+    blob = await worker.toPdf().outputPdf("blob");
+  } finally { window.scrollTo(sx, sy); }
   const r = await fetch("/api/tz-pdf/" + encodeURIComponent(id), {method:"POST", headers:{"Content-Type":"application/pdf", Authorization:"Bearer " + UI.authToken}, body:blob});
   if(!r.ok){ let m = ""; try{ m = (await r.json()).error; }catch(e){} throw new Error(m || "PDF не сохранился"); }
   return true;
