@@ -11028,6 +11028,25 @@ function tzMdToHtml(md){
     out.push(`<p>${inl(l)}</p>`); i++; }
   return out.join("\n");
 }
+// 08.12.2026 (Нина): ТЗ блогеру — PDF-файлом. PDF собираем здесь (тот же вид, что «Скачать PDF») и кладём на сервер;
+// сервер держит его, пока не поменяется текст ТЗ.
+function tzPdfLib(){ if(window.html2pdf) return Promise.resolve(window.html2pdf); if(window.__h2pP) return window.__h2pP;
+  window.__h2pP = new Promise((ok, no)=>{ const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"; sc.onload = ()=> ok(window.html2pdf); sc.onerror = ()=>{ window.__h2pP = null; no(new Error("Не загрузился модуль PDF")); }; document.head.appendChild(sc); });
+  return window.__h2pP; }
+async function tzEnsurePdf(id){
+  const st = await apiFetch("/api/tz-pdf/" + encodeURIComponent(id)); if(st.has) return true;
+  const [lib, x] = await Promise.all([tzPdfLib(), apiFetch("/api/tz-texts/" + encodeURIComponent(id))]);
+  const html = `<div style="font-family:Arial,sans-serif;font-size:11pt;line-height:1.45;color:#2B2228;width:180mm">
+    <style>h1{font-size:17pt;margin:0 0 6px} h2{font-size:13pt;margin:16px 0 6px;color:#C2306F} h3{font-size:11.5pt;margin:12px 0 4px} p{margin:4px 0}
+    table{border-collapse:collapse;width:100%;margin:6px 0;font-size:9.5pt;page-break-inside:auto} tr{page-break-inside:avoid} th,td{border:1px solid #E7D3DC;padding:4px 6px;vertical-align:top;text-align:left} th{background:#FCE4EF} ul{margin:4px 0 4px 18px;padding:0}</style>
+    <div style="color:#8A7B83;font-size:9.5pt;margin-bottom:10px;border-bottom:1px solid #F1E1E8;padding-bottom:8px">MIXIT KZ · техническое задание · ${escapeHtml(x.product||x.family||"")}</div>
+    ${tzMdToHtml(x.text)}</div>`;
+  const blob = await lib().set({ margin:[12,12,14,12], filename:"TZ_MIXIT.pdf", image:{type:"jpeg", quality:0.92}, html2canvas:{scale:2, useCORS:true, backgroundColor:"#ffffff"},
+    jsPDF:{unit:"mm", format:"a4", orientation:"portrait"}, pagebreak:{mode:["css","legacy"], avoid:["tr","h2","h3"]} }).from(html).outputPdf("blob");
+  const r = await fetch("/api/tz-pdf/" + encodeURIComponent(id), {method:"POST", headers:{"Content-Type":"application/pdf", Authorization:"Bearer " + UI.authToken}, body:blob});
+  if(!r.ok){ let m = ""; try{ m = (await r.json()).error; }catch(e){} throw new Error(m || "PDF не сохранился"); }
+  return true;
+}
 async function tzTextOpen(id, print){
   const w = window.open("", "_blank"); if(!w){ toast("Разрешите всплывающие окна для Barter Box", true); return; }
   w.document.write("<p style='font-family:sans-serif;padding:20px'>Загружаю ТЗ…</p>");
@@ -11621,7 +11640,7 @@ function wireContracts(){
 function modalSendTz(tzId){
   const x = (TZT||[]).find(t=> t.id===tzId); if(!x) return;
   const S = { nick:"", dealId:null, phone:"" };
-  openModal(`<h3 style="margin:0 0 2px">📝 Отправить ТЗ блогеру</h3><div class="mut" style="font-size:12px;margin-bottom:8px">«${escapeHtml(x.hook||"")}» · ${escapeHtml(x.family||"")} — уйдёт ссылкой в WhatsApp с номера менеджера; если выбрана интеграция, в ней запишется, какое ТЗ отправлено.</div>
+  openModal(`<h3 style="margin:0 0 2px">📝 Отправить ТЗ блогеру</h3><div class="mut" style="font-size:12px;margin-bottom:8px">«${escapeHtml(x.hook||"")}» · ${escapeHtml(x.family||"")} — уйдёт PDF-файлом в WhatsApp с номера менеджера; если выбрана интеграция, в ней запишется, какое ТЗ отправлено.</div>
     <div class="field"><label>Блогер</label><input id="st-nick" list="st-nicks" autocomplete="off" placeholder="начните вводить ник"><datalist id="st-nicks">${bbNickOptions().map(n=>`<option value="${escapeHtml(n)}">`).join("")}</datalist></div>
     <div id="st-body"></div>`);
   bbModalWidth(560);
@@ -11637,14 +11656,16 @@ function modalSendTz(tzId){
     box.innerHTML = `<div class="field"><label>Интеграция</label><select id="st-deal"><option value="0" ${!S.dealId?"selected":""}>— Без интеграции (просто отправить ТЗ) —</option>${deals.map(z=>`<option value="${z.id}" ${z.id===S.dealId?"selected":""}>${escapeHtml(bbDealLine(z).replace(/<[^>]+>/g,""))}</option>`).join("")}</select></div>
       ${d ? `<div class="mut" style="font-size:12px">${d.phone ? "Номер: "+escapeHtml(d.phone) : `<span style="color:var(--bad)">В интеграции нет телефона — впишите его в карточку</span>`}${d.tz ? " · сейчас ТЗ: «"+escapeHtml(d.tz)+"»" : ""}</div>`
           : `<div class="field"><label>Номер WhatsApp</label><input id="st-phone" class="pv-inp" style="width:100%" placeholder="+7 7__ ___ __ __" value="${escapeHtml(S.phone)}"></div><div class="mut" style="font-size:12px">ТЗ уйдёт по номеру и ни к какой интеграции не запишется.</div>`}
-      <div class="field" style="margin-top:8px"><label>Текст сообщения</label><textarea id="st-text" rows="3" class="pv-inp" style="width:100%;height:auto;padding:8px 10px">${prevText}</textarea><div class="mut" style="font-size:11.5px">Ссылка на ТЗ добавится сама.</div></div>
+      <div class="field" style="margin-top:8px"><label>Текст сообщения</label><textarea id="st-text" rows="3" class="pv-inp" style="width:100%;height:auto;padding:8px 10px">${prevText}</textarea><div class="mut" style="font-size:11.5px">PDF с ТЗ прикрепится сам.</div></div>
       <div class="modal-actions"><button class="btn" onclick="closeModal()">Отмена</button><button class="btn btn-primary" id="st-send" ${d && !d.phone ? "disabled" : ""}>Отправить</button></div>`;
     $("st-deal").onchange = ()=>{ S.dealId = +$("st-deal").value; paint(); };
     if($("st-phone")) $("st-phone").oninput = ()=>{ S.phone = $("st-phone").value; };
     $("st-send").onclick = async (e)=>{
       const body = S.dealId ? {dealId:S.dealId, tzId:x.id, text:$("st-text").value} : {dealId:0, tzId:x.id, text:$("st-text").value, phone:S.phone, nick:S.nick};
       if(!S.dealId && !String(S.phone).replace(/\D/g,"")){ toast("Укажите номер WhatsApp блогера", true); return; }
-      try{ const r = await withBusy(e.target, ()=> apiFetch("/api/coord/send-tz", {method:"POST", headers:jsonHeaders, body:JSON.stringify(body)})); closeModal(); toast("ТЗ отправлено блогеру ✓ ("+(r.via||"")+")"); DataManager.refresh().then(()=> render()).catch(()=>{}); }catch(err){ toast("Не отправилось: "+err.message, true); } };
+      try{ const r = await withBusy(e.target, async ()=>{ let pdfOk = false; try{ pdfOk = await tzEnsurePdf(x.id); }catch(pe){ console.warn("PDF ТЗ:", pe); }
+          if(!pdfOk && !confirm("Не получилось собрать PDF — отправить ТЗ ссылкой?")) throw new Error("Отменено");
+          return apiFetch("/api/coord/send-tz", {method:"POST", headers:jsonHeaders, body:JSON.stringify(body)}); }); closeModal(); toast("ТЗ отправлено блогеру " + (r.pdf ? "PDF-файлом" : "ссылкой") + " ✓ ("+(r.via||"")+")"); DataManager.refresh().then(()=> render()).catch(()=>{}); }catch(err){ toast("Не отправилось: "+err.message, true); } };
   };
   $("st-nick").onchange = ()=>{ S.nick = bbNickNorm($("st-nick").value) || $("st-nick").value.trim(); S.dealId = null; S.phone = ""; paint(); };
 }
