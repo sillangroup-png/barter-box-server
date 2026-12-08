@@ -349,6 +349,12 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
     const n = waNumber(phone); if (!n) throw new Error("нет номера WhatsApp — впишите телефон в интеграцию");
     const d = (getState().microInfluencerDeals || []).find((x) => x.id === +dealId) || { id: null, phone, responsible: "" };
     if (fileUrl && chatappFor(phone)) { await chatapp.send({ chatId: n, contentUri: fileUrl, fileName, caption: text }); if (d.id) log(d.id, "out", `[вручную] через ChatApp: ${text} (файл ${fileName || ""})`); return "ChatApp"; }
+    // 08.12.2026: Wazzup тоже умеет файл — сначала текст, следом PDF; если файл не ушёл — дошлём ссылкой
+    if (fileUrl && transport() === "wazzup") {
+      const r1 = await sendNow(d, text);
+      try { const ch = await chanInfo(); await wazzupSend({ channelId: ch.id, chatType: "whatsapp", chatId: n, contentUri: fileUrl, crmMessageId: `bb-file-${d.id || "x"}-${Date.now()}` }); if (d.id) log(d.id, "out", `[вручную] ${r1.via}: ${text} (файл ${fileName || "PDF"})`); return r1.via + " · файлом"; }
+      catch (e) { await sendNow(d, fileUrl).catch(() => {}); if (d.id) log(d.id, "out", `[вручную] ${r1.via}: ${text}\n${fileUrl} (файл не прошёл: ${e.message})`); return r1.via + " · ссылкой"; }
+    }
     const full = fileUrl ? `${text}\n${fileUrl}` : text;
     const r = await sendNow(d, full); if (d.id) log(d.id, "out", `[вручную] ${r.via}: ${full}`); return r.via;
   }
@@ -357,6 +363,7 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
   // Базовое ТЗ блогеру: ссылка на страницу ТЗ (без входа, подписанная), в интеграции фиксируется, какое ТЗ и когда ушло.
   const TZ_KEY = crypto.createHash("sha256").update("bb-tz-link|" + (process.env.SESSION_SECRET || [process.env.MANAGER_PASSWORD, process.env.MARKETER_PASSWORD, process.env.ANNA_PASSWORD].filter(Boolean).join("|") || "barter-box-fallback-key")).digest();
   const tzSig = (id) => crypto.createHmac("sha256", TZ_KEY).update(String(id)).digest("hex").slice(0, 20);
+  const tzPdf = require("./tz-pdf.js")(app, { getState, requireAuth, tzSig }); // 08.12.2026: ТЗ блогеру — PDF-файлом
   const escH = (t) => String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   function tzMd(md) {
     const inl = (t) => escH(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
@@ -392,19 +399,21 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
         const link0 = `${base0}/tz/${encodeURIComponent(x.id)}?k=${tzSig(x.id)}`;
         const text0 = String(b.text || "").trim() || `Добрый день! Отправляем техническое задание${x.family ? " — " + x.family : ""}. Посмотрите, пожалуйста, и подтвердите 🙏`;
         const who = (req.session && req.session.name) || "";
-        const r0 = await sendNow({ id: null, phone: b.phone, responsible: who }, `${text0}\n${link0}`);
+        const file0 = await tzPdf.pdfUrl(base0, x.id);
+        const r0 = file0 ? { via: await sendToBlogger({ phone: b.phone, dealId: null, text: text0, fileUrl: file0, fileName: "ТЗ MIXIT.pdf" }) } : await sendNow({ id: null, phone: b.phone, responsible: who }, `${text0}\n${link0}`);
         st.tzFreeSends = [...(st.tzFreeSends || []), { at: new Date().toISOString(), by: who, nick: String(b.nick || "").slice(0, 80), phone: waNumber(b.phone), tzId: x.id, hook: x.hook || "" }].slice(-500);
-        persist(); return res.json({ ok: true, via: r0.via, link: link0, free: true });
+        persist(); return res.json({ ok: true, via: r0.via, link: link0, free: true, pdf: !!file0 });
       }
       const d = (st.microInfluencerDeals || []).find((x) => x.id === +b.dealId); if (!d) return res.status(404).json({ error: "Выберите интеграцию блогера" });
       const base = `${req.headers["x-forwarded-proto"] || req.protocol}://${req.get("host")}`;
       const link = `${base}/tz/${encodeURIComponent(x.id)}?k=${tzSig(x.id)}`;
       const text = String(b.text || "").trim() || `Добрый день! Отправляем техническое задание${x.family ? " — " + x.family : ""}. Посмотрите, пожалуйста, и подтвердите 🙏`;
-      const via = await sendToBlogger({ phone: d.phone, dealId: d.id, text: `${text}\n${link}` }); // ссылкой (страница ТЗ — не файл)
+      const file = await tzPdf.pdfUrl(base, x.id); // 08.12.2026: есть PDF под текущий текст — шлём файлом, иначе ссылкой
+      const via = file ? await sendToBlogger({ phone: d.phone, dealId: d.id, text, fileUrl: file, fileName: "ТЗ MIXIT.pdf" }) : await sendToBlogger({ phone: d.phone, dealId: d.id, text: `${text}\n${link}` });
       const now = new Date().toISOString();
       d.tz = x.hook || d.tz; d.tzBaseId = x.id; d.tzSentAt = now; d.tzSentBy = (req.session && req.session.name) || "";
       const r = IB()[waNumber(d.phone)]; if (r) { r.tzDoneAt = now; r.tzDoneBy = d.tzSentBy; }
-      persist(); res.json({ ok: true, via, link });
+      persist(); res.json({ ok: true, via, link, pdf: !!file });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
   app.get("/api/chatapp/status", requireAuth, async (req, res) => { try { res.json(Object.assign({ configured: chatapp.configured(), managers: chatappManagers() }, req.query.fresh ? await chatapp.check() : chatapp.status() || {})); } catch (e) { res.status(500).json({ error: e.message }); } });
