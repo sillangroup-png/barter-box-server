@@ -832,7 +832,21 @@ function activeIndexPath(){
 // Перехватываем index.html ДО express.static, иначе статика отдаст версию из образа.
 // no-cache (29.10.2026): браузер каждый раз сверяется с сервером (по ETag — быстро), иначе часть людей
 // после деплоя днями сидела на старой версии страницы (например, без колонки «ТЗ»).
-app.get(["/", "/index.html"], (req,res)=>{ res.set("Cache-Control", "no-cache"); res.sendFile(activeIndexPath()); });
+// 08.12.2026 (Нина): вход по секретной ссылке. Без неё по адресу сайта — пустое «Not found».
+// Ссылку /g/<секрет> раздаёт Нина (вкладка «Учётки»); браузер получает метку-cookie на 400 дней.
+// Пока «закрыто» не включено, метку автоматически получает каждый, кто уже вошёл (POST /api/gate/claim).
+function gateCfg(){ if(!state.loginGate || !state.loginGate.secret){ state.loginGate = Object.assign({ enforced:false, claims:{} }, state.loginGate||{}, { secret: crypto.randomBytes(9).toString("hex"), createdAt: new Date().toISOString() }); persist(); } return state.loginGate; }
+const gateMark = ()=> crypto.createHmac("sha256", "bb-gate|" + gateCfg().secret).update("ok").digest("hex").slice(0, 32);
+function gateOk(req){ const c = String(req.headers.cookie||""); const m = /(?:^|;\s*)bbg=([a-f0-9]{32})/.exec(c); return !!(m && m[1] === gateMark()); }
+const gateClosed = (req)=> !!(gateCfg().enforced) && !gateOk(req);
+function gateSetCookie(res){ res.append("Set-Cookie", `bbg=${gateMark()}; Max-Age=${400*86400}; Path=/; HttpOnly; Secure; SameSite=Lax`); }
+const notFound = (res)=> res.status(404).type("text/plain").send("Not found");
+app.get("/g/:secret", (req,res)=>{
+  const g = gateCfg(); if(String(req.params.secret) !== g.secret) return notFound(res);
+  gateSetCookie(res); const q = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : ""; res.redirect(302, "/" + q);
+});
+app.use(["/api/auth/login", "/api/auth/driver-login", "/api/auth/invite", "/api/auth/invite-info"], (req,res,next)=> gateClosed(req) ? notFound(res) : next());
+app.get(["/", "/index.html"], (req,res)=>{ if(gateClosed(req)) return notFound(res); res.set("Cache-Control", "no-cache"); res.sendFile(activeIndexPath()); });
 
 // 08.12.2026 (Нина): сайт не индексируется поисковиками
 app.get("/robots.txt", (req,res)=>{ res.type("text/plain").send("User-agent: *\nDisallow: /\n"); });
@@ -1097,10 +1111,16 @@ app.post("/api/auth/driver-login", (req,res)=>{
 
 // ---------- Личные учётки: приглашения (делает Нина), задать пароль по ссылке ----------
 const accAdmin = (req,res)=>{ if((req.session||{}).name!=="Нина"){ res.status(403).json({error:"Учётками управляет Нина"}); return false; } if(!ACCOUNTS){ res.status(503).json({error:"Учётки недоступны"}); return false; } return true; };
+app.post("/api/gate/claim", requireAuth, (req,res)=>{ const g = gateCfg(); gateSetCookie(res); const n = (req.session||{}).name || (req.session||{}).role || "?"; g.claims = g.claims || {}; const was = g.claims[n]; g.claims[n] = new Date().toISOString(); if(!was) persist(); res.json({ok:true}); });
+app.get("/api/gate", requireAuth, (req,res)=>{ if((req.session||{}).name!=="Нина") return res.status(403).json({error:"Только Нина"}); const g = gateCfg(); const origin = (req.headers["x-forwarded-proto"]||"https")+"://"+req.headers.host;
+  res.json({ link: origin + "/g/" + g.secret, enforced: !!g.enforced, claims: g.claims || {}, createdAt: g.createdAt }); });
+app.post("/api/gate", requireAuth, (req,res)=>{ if((req.session||{}).name!=="Нина") return res.status(403).json({error:"Только Нина"}); const g = gateCfg(); const b = req.body||{};
+  if(b.rotate){ g.secret = crypto.randomBytes(9).toString("hex"); g.createdAt = new Date().toISOString(); g.claims = {}; }
+  if("enforced" in b) g.enforced = !!b.enforced; persist(); if(b.rotate) gateSetCookie(res); res.json({ok:true, enforced: g.enforced}); });
 app.get("/api/accounts", requireAuth, async (req,res)=>{ if(!accAdmin(req,res)) return; await ACCOUNTS.ready; res.json(ACCOUNTS.list()); });
 app.post("/api/accounts/:login/invite", requireAuth, async (req,res)=>{ if(!accAdmin(req,res)) return;
   try{ await ACCOUNTS.ready; const {token, user} = await ACCOUNTS.invite(req.params.login); const origin = (req.headers["x-forwarded-proto"]||"https")+"://"+req.headers.host;
-    res.json({ok:true, name:user.name, login:user.login, link: origin + "/?invite=" + token}); }catch(e){ res.status(400).json({error:e.message}); } });
+    res.json({ok:true, name:user.name, login:user.login, link: origin + "/g/" + gateCfg().secret + "?invite=" + token}); }catch(e){ res.status(400).json({error:e.message}); } });
 app.post("/api/accounts/:login/password", requireAuth, async (req,res)=>{ if(!accAdmin(req,res)) return;
   try{ await ACCOUNTS.ready; const u = await ACCOUNTS.setPassword(req.params.login, (req.body||{}).password); res.json({ok:true, name:u.name, login:u.login}); }catch(e){ res.status(400).json({error:e.message}); } });
 app.post("/api/accounts/:login/disable", requireAuth, async (req,res)=>{ if(!accAdmin(req,res)) return;
