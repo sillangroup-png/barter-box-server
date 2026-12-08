@@ -9388,6 +9388,10 @@ function modalMicroDeal(existing, prefill){
       try{const r=await apiFetch('/api/automation/brief-remove/'+existing.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({versionId:select.value})});existing.flowBriefHistory=r.approved||[];existing.flowBriefApprovedVersionId=r.approvedId||'';row.remove();showBriefs(existing.flowBriefHistory,existing.flowBriefApprovedVersionId);toast('ТЗ убрано из интеграции');}catch(e){toast(e.message,true)}};row.appendChild(del);
     const save=document.getElementById('mm-save');if(save)save.parentElement.before(row);
   };
+  // 08.12.2026: отклонённые ТЗ с причиной — видно в карточке интеграции
+  if(isEdit && (existing.flowBriefRejections||[]).length){ const box=document.createElement('div'); box.className='login-hint'; box.style.cssText='text-align:left;background:#FDECEC;border:1px solid #F5C2C2;color:#7A1F1F';
+    box.innerHTML='<b>Отклонённые ТЗ:</b><br>'+existing.flowBriefRejections.slice(-5).reverse().map(r=>'• '+escapeHtml(r.title||'ТЗ')+' — <b>'+escapeHtml(r.reason||'')+'</b> <span style="opacity:.7">('+escapeHtml(r.by||'')+', '+new Date(r.at).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})+')</span>').join('<br>');
+    const sv=document.getElementById('mm-save'); if(sv) sv.parentElement.before(box); }
   if(isEdit){showBriefs(existing.flowBriefHistory||[],existing.flowBriefApprovedVersionId);
     apiFetch('/api/automation/brief-request/'+existing.id).then(r=>{const v=(r&&r.approved)||[];if(v.length&&v.length!==(existing.flowBriefHistory||[]).length){existing.flowBriefHistory=v;showBriefs(v,v[v.length-1].versionId);}}).catch(()=>{});}
   // 19.11.2026: автонапоминания выключены — менеджер напоминает блогеру сам, кнопкой прямо в карточке интеграции.
@@ -9636,12 +9640,18 @@ function crmMonths(){ const out=[]; const d=new Date(Date.now()+5*3600e3); d.set
 function crmTimeAgo(iso){ if(!iso) return "—"; const m=Math.round((Date.now()-new Date(iso).getTime())/60000); if(m<1) return "только что"; if(m<60) return m+" мин назад"; const h=Math.round(m/60); if(h<48) return h+" ч назад"; return new Date(iso).toLocaleDateString("ru-RU"); }
 function crmDate(iso){ return iso ? new Date(iso).toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"2-digit"}) : "—"; }
 var crmParams = function(){ const f=CRM.f; const p={page:f.page, limit:50, sort:f.sort}; if(f.q) p.q=f.q; if(f.status) p.status=f.status; if(f.who==="mine") p.mine="1"; else if(f.who && f.who!=="all") p.manager=f.who; if(f.worked) p.worked=f.worked; return p; }
+// 08.12.2026 (Нина): «фильтры иногда не грузят» — старый ответ мог прийти позже нового и затереть его,
+// а сбой справочника (meta) ронял весь список. Теперь берём только последний запрос, meta отдельно, при сбое — повтор.
+let crmLoadSeq = 0;
 async function crmLoad(){
-  CRM.loading = true; CRM.err = null; crmRepaint();
-  try{
-    const [meta, list] = await Promise.all([CRM.meta ? Promise.resolve(CRM.meta) : CrmApi.meta(), CrmApi.list(crmParams())]);
-    CRM.meta = meta; CRM.list = list;
-  }catch(e){ CRM.err = e.message; }
+  const seq = ++crmLoadSeq; CRM.loading = true; CRM.err = null; crmRepaint();
+  if(!CRM.meta) CrmApi.meta().then(m=>{ CRM.meta = m; crmRepaint(); }).catch(()=>{});
+  const params = crmParams();
+  for(let attempt = 0; attempt < 2; attempt++){
+    try{ const list = await CrmApi.list(params); if(seq !== crmLoadSeq) return; CRM.list = list; CRM.err = null; break; }
+    catch(e){ if(seq !== crmLoadSeq) return; CRM.err = e.message; if(attempt === 0) await new Promise(r=> setTimeout(r, 1200)); }
+  }
+  if(seq !== crmLoadSeq) return;
   CRM.loading = false; crmRepaint();
 }
 function crmRepaint(){ if(UI.tab==="crmBloggers" || UI.tab==="crmPayments" || UI.tab==="crmProducts") renderDeskTab(); }
@@ -9653,7 +9663,7 @@ const CRM_COLS = [
   ["storiesReach","Охват сторис"],["priceStories","Сторис ₸"],["cpvStories","CPV сторис"],["created","Добавлен"],["updated","Обновлён"]];
 const CRM_SORTABLE = new Set(["followers","reach","followersTT","reachTT","priceReels","cpvReels","priceTiktok","cpvTiktok","priceBoth","cpvBoth","storiesReach","priceStories","cpvStories","created"]);
 function crmColsOn(){ try{ const v = JSON.parse(localStorage.getItem("bb_crm_cols")||"null"); if(Array.isArray(v)) return new Set(v); }catch(e){} return new Set(CRM_COLS.map(c=>c[0]).filter(k=>k!=="updated")); }
-CRM.cols = crmColsOn(); CRM.sel = new Set(); CRM.showFilters = true; CRM.batches = null;
+CRM.cols = crmColsOn(); CRM.sel = new Set(); CRM.showFilters = (()=>{ try{ return localStorage.getItem("bb_crm_filters")==="1"; }catch(e){ return false; } })(); CRM.batches = null;
 Object.assign(CRM.f, {sort:"default", col:"", dir:"desc", platform:"", cpv_min:"", cpv_max:"", reach_min:"", followers_min:"", followers_max:"", category:"", exclude_category:"", reels_min:"", reels_max:"", tt_min:"", tt_max:"", no_price:false, no_manager:false, in_work:false, exclude_in_work:false, exclude_transferred:false, exclude_considering:false, exclude_declined:false, batch_id:""});
 const CRM_FILTER_KEYS = ["platform","cpv_min","cpv_max","reach_min","followers_min","followers_max","category","exclude_category","reels_min","reels_max","tt_min","tt_max","no_price","no_manager","in_work","exclude_in_work","exclude_transferred","exclude_considering","exclude_declined","batch_id"];
 crmParams = function(){ const f=CRM.f; const p={page:f.page, limit:50, sort:f.sort}; if(f.col){ p.col=f.col; p.dir=f.dir; } if(f.q) p.q=f.q; if(f.status) p.status=f.status; if(f.who==="mine") p.mine="1"; else if(f.who && f.who!=="all") p.manager=f.who; if(f.worked) p.worked=f.worked;
@@ -9705,6 +9715,31 @@ function crmCatCell(b, edit){
   if(!edit) return `<span class="pv-st ${c[2]}">${escapeHtml(c[1]||"Не выбрано")}</span>`;
   return `<select class="pv-st ${c[2]} crm-icat" data-id="${escapeHtml(b.id)}">${CRM_CATS.map(x=>`<option value="${x[0]}" ${x[0]===(b.category||"")?"selected":""}>${x[1]}</option>`).join("")}${c[0] && !CRM_CATS.some(x=>x[0]===c[0])?`<option selected>${escapeHtml(c[0])}</option>`:""}</select>`;
 }
+// 08.12.2026 (Нина): вид как в Blogger CRM — компактная таблица, маленькие бейджи, иконки, сортировка ↕
+const CRMV_CSS = `<style>
+.crmv .crmv-tools{display:flex;gap:6px;flex-wrap:wrap}
+.crmv .crmv-b{height:32px;padding:0 12px;border-radius:9px;border:1px solid #E6E1EA;background:#fff;color:#2B2228;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+.crmv .crmv-b:hover{border-color:#D6337E;color:#D6337E}
+.crmv .crmv-red{color:#C42B45;border-color:#F3C2CB;background:#FFF5F7}
+.crmv .crmv-pri{background:#D6337E;border-color:#D6337E;color:#fff}.crmv .crmv-pri:hover{color:#fff;background:#BF2A6E}
+.crmv .crmv-on{border-color:#D6337E;color:#D6337E;background:#FFF5F9}
+.crmv .crmv-bar{background:#fff;border:1px solid #EEE7EC;border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.crmv .crmv-bar .pv-inp{height:32px;font-size:12.5px;border-radius:9px}
+.crmv .crmv-tbl{border:1px solid #EEE7EC;border-radius:12px;background:#fff}
+.crmv .crmv-tbl table{font-size:12.5px}
+.crmv .crmv-tbl thead th{position:sticky;top:0;z-index:2;background:#FAF8FA;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#8A7F87;padding:8px 8px;border-bottom:1px solid #EEE7EC;white-space:nowrap}
+.crmv .crmv-tbl tbody td{padding:5px 8px;border-bottom:1px solid #F4EFF3;vertical-align:middle}
+.crmv .crmv-tbl tbody tr:hover td{background:#FFF8FB}
+.crmv .crmv-tbl .th-sort{cursor:pointer;user-select:none}.crmv .crmv-tbl .th-sort:hover{color:#D6337E}
+.crmv .crmv-arr{opacity:.45;font-size:10px}.crmv .th-sort-active .crmv-arr{opacity:1;color:#D6337E}
+.crmv .crmv-tbl .pv-st{font-size:11px;font-weight:600;padding:2px 9px;border-radius:999px;line-height:16px;height:auto;border:0}
+.crmv .crmv-tbl select.pv-st{height:22px;padding:0 20px 0 9px;max-width:190px;background-position:right 6px center;background-size:9px;cursor:pointer}
+.crmv .crmv-act{white-space:nowrap;text-align:right}
+.crmv .crmv-i{height:26px;min-width:28px;padding:0 8px;margin-left:4px;border-radius:7px;border:1px solid #E6E1EA;background:#fff;font-size:12px;cursor:pointer;color:#2B2228}
+.crmv .crmv-i:hover{border-color:#D6337E;color:#D6337E}
+.crmv .crm-deal{background:#F3EEFF;border-color:#DCCFFB;color:#5B3FC4;font-weight:600}
+.crmv .crmv-del:hover{border-color:#C42B45;background:#FFF1F3}
+</style>`;
 function tplCrmBloggers(){
   if(!CRM.list && !CRM.loading && !CRM.err) setTimeout(crmLoad, 0);
   if(!CRM.batches){ CRM.batches = []; apiFetch("/api/crm/batches").then(x=>{ CRM.batches = x; crmRepaint(); }).catch(()=>{}); }
@@ -9730,23 +9765,24 @@ function tplCrmBloggers(){
     case "priceBoth": return num(b.price.both); case "cpvBoth": return cpv(b.cpv.both); case "storiesReach": return num(b.storiesReach); case "priceStories": return num(b.price.stories); case "cpvStories": return cpv(b.cpv.stories);
     case "created": return `<span class="mut">${crmDate(b.createdAt)}</span>`; case "updated": return `<span class="mut">${crmTimeAgo(b.updatedAt)}</span>`; } return ""; };
   const right = new Set(["followers","reach","followersTT","reachTT","priceReels","priceTiktok","priceBoth","storiesReach","priceStories"]);
-  return `
-  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px">
-    <div><h1 style="margin:0;font-size:22px;font-weight:800">Блогеры</h1><div class="mut" style="margin-top:3px">${m ? fmtNum(m.total) + " в базе" : "загружаю…"}${L && L.total!==(m&&m.total) ? " · по фильтру " + fmtNum(L.total) : ""} · бывшая Blogger CRM, теперь вкладка Barter Box</div></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn" id="crm-cols">Колонки</button><button class="btn" id="crm-template">Шаблон</button>${crmIsLead() ? `<button class="btn" id="crm-excel">Excel</button>` : ""}<button class="btn" id="crm-dups">Дубли</button>
-      ${edit ? `<button class="btn" id="crm-import">Импорт</button><input type="file" id="crm-import-file" accept=".xlsx,.xls,.csv" style="display:none"><button class="btn btn-primary" id="crm-new">+ Добавить</button>` : ""}
+  const anyF = !!(f.q || f.status || (f.who && f.who!=="all") || f.worked || crmFiltersActive() || f.col);
+  return `${CRMV_CSS}<div class="crmv">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+    <div><h1 style="margin:0;font-size:21px;font-weight:800">Блогеры</h1><div class="mut" style="margin-top:2px;font-size:12.5px">${m ? fmtNum(m.total) + " в базе" : "загружаю…"}${L && L.total!==(m&&m.total) ? " · по фильтру " + fmtNum(L.total) : ""}</div></div>
+    <div class="crmv-tools">
+      <button class="crmv-b" id="crm-cols">⚙ Колонки</button>${anyF ? `<button class="crmv-b crmv-red" id="crm-clear">✕ Очистить</button>` : ""}<button class="crmv-b" id="crm-template">📄 Шаблон</button>${crmIsLead() ? `<button class="crmv-b" id="crm-excel">📊 Excel</button>` : ""}<button class="crmv-b" id="crm-dups">🔍 Дубли</button>
+      ${edit ? `<button class="crmv-b" id="crm-import">📥 Импорт</button><input type="file" id="crm-import-file" accept=".xlsx,.xls,.csv" style="display:none"><button class="crmv-b crmv-pri" id="crm-new">+ Добавить</button>` : ""}
     </div>
   </div>
   ${!m || edit ? "" : `<div class="pv-note" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span>Пока это копия старой CRM (обновляется каждые 5 минут${m.lastPush ? ", последнее — " + crmTimeAgo(m.lastPush.updated_at) : ""}). Статусы, категории и комментарии меняются прямо в строке после переезда.</span>${crmIsNina() ? `<button class="btn btn-primary btn-sm" id="crm-cutover">Перевести CRM в Barter Box</button>` : ""}</div>`}
-  <div style="background:#fff;border:1px solid #F1E1E8;border-radius:14px;box-shadow:var(--shadow-sm);padding:16px 18px;margin-bottom:14px">
+  <div class="crmv-bar">
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <input type="search" class="pv-inp" id="crm-q" placeholder="Поиск…" value="${escapeHtml(f.q)}" style="width:220px">
+      <input type="search" class="pv-inp" id="crm-q" placeholder="🔍 Поиск по нику, ссылке, комментарию…" value="${escapeHtml(f.q)}" style="width:260px">
       <select class="pv-inp" id="crm-status"><option value="" ${f.status===""?"selected":""}>Все статусы</option><option value="notdeclined" ${f.status==="notdeclined"?"selected":""}>Без отказов</option><option value="talk" ${f.status==="talk"?"selected":""}>Переговоры — все</option>${m ? Object.entries(m.talk).map(([k,v])=>`<option value="${k}" ${f.status===k?"selected":""}>${escapeHtml(v)}</option>`).join("") : ""}${legacyOpts}<option value="declined" ${f.status==="declined"?"selected":""}>Отказы — все</option>${declineOpts}</select>
       <select class="pv-inp" id="crm-who"><option value="all" ${f.who==="all"?"selected":""}>Все менеджеры</option><option value="mine" ${f.who==="mine"?"selected":""}>Мои (${escapeHtml(UI.actorName||"—")})</option>${mgrs.map(n=>`<option value="${escapeHtml(n)}" ${f.who===n?"selected":""}>${escapeHtml(n)} · ${fmtNum(m.managers[n])}</option>`).join("")}</select>
       <select class="pv-inp" id="crm-sort">${[["default","Новые цены сверху"],["created_desc","Дата добавления ↓"],["cpv_asc","CPV: дешевле"],["cpv_desc","CPV: дороже"],["reach","По охвату"],["updated","Сначала обновлённые"],["name","По нику"]].map(([v,t])=>`<option value="${v}" ${!f.col && f.sort===v?"selected":""}>${t}</option>`).join("")}${f.col ? `<option selected>По колонке</option>` : ""}</select>
       <select class="pv-inp" id="crm-batch"><option value="">Все партии</option>${(CRM.batches||[]).map(x=>`<option value="${escapeHtml(x.id)}" ${f.batch_id===x.id?"selected":""}>${escapeHtml((x.name||"партия")+" · "+crmDate(x.createdAt)+(x.n?" · "+x.n:""))}</option>`).join("")}</select>
-      <button class="btn" id="crm-ftoggle">${CRM.showFilters?"▴":"▾"} Фильтры${crmFiltersActive()?" · "+crmFiltersActive():""}</button>
+      <button class="crmv-b ${crmFiltersActive()?"crmv-on":""}" id="crm-ftoggle">${CRM.showFilters?"▴":"▾"} Фильтры${crmFiltersActive()?" · "+crmFiltersActive():""}</button>
     </div>
     ${CRM.showFilters ? `<div style="margin-top:14px;background:#FFF9FB;border:1px solid #F3DDE7;border-radius:12px;padding:14px 16px">
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px">
@@ -9772,9 +9808,9 @@ function tplCrmBloggers(){
     ${L && sel.size < L.total ? `<button class="btn btn-sm" id="crm-sel-all">Выбрать все ${fmtNum(L.total)}</button>` : ""}
     <button class="btn btn-sm" id="crm-sel-clear">Снять</button></div>` : ""}
   ${CRM.err ? `<div class="empty" style="color:var(--bad)">${escapeHtml(CRM.err)} <button class="btn btn-sm" id="crm-retry">Повторить</button></div>` : ""}
-  <div class="table-wrap" style="${CRM.loading?"opacity:.55":""}">
+  <div class="table-wrap crmv-tbl" style="${CRM.loading?"opacity:.55":""}">
     <table>
-      <thead><tr><th style="width:30px"><input type="checkbox" id="crm-sel-page" ${items.length && items.every(b=>sel.has(b.id))?"checked":""}></th><th style="width:26px">★</th><th>Ник</th><th>Категория</th><th>Статус</th><th>Комментарий</th><th>Менеджер</th>${cols.map(([k,t])=> CRM_SORTABLE.has(k) ? `<th class="th-sort ${f.col===k?"th-sort-active":""} ${right.has(k)?"r":""}" data-col="${k}" style="${right.has(k)?"text-align:right":""}">${t} ${f.col===k?(f.dir==="asc"?"↑":"↓"):""}</th>` : `<th>${t}</th>`).join("")}<th></th></tr></thead>
+      <thead><tr><th style="width:30px"><input type="checkbox" id="crm-sel-page" ${items.length && items.every(b=>sel.has(b.id))?"checked":""}></th><th style="width:26px">★</th><th>Ник</th><th>Категория</th><th>Статус</th><th>Комментарий</th><th>Менеджер</th>${cols.map(([k,t])=> CRM_SORTABLE.has(k) ? `<th class="th-sort ${f.col===k?"th-sort-active":""} ${right.has(k)?"r":""}" data-col="${k}" style="${right.has(k)?"text-align:right":""}">${t} <span class="crmv-arr">${f.col===k?(f.dir==="asc"?"↑":"↓"):"↕"}</span></th>` : `<th>${t}</th>`).join("")}<th></th></tr></thead>
       <tbody>${items.length ? items.map(b=>`<tr class="crm-row" data-id="${escapeHtml(b.id)}" style="cursor:pointer">
         <td><input type="checkbox" class="crm-sel" data-id="${escapeHtml(b.id)}" ${sel.has(b.id)?"checked":""}></td>
         <td><button class="crm-star" data-id="${escapeHtml(b.id)}" data-on="${b.exclusive?1:0}" title="${b.exclusive?"Эксклюзив":"Отметить звёздочкой"}" style="background:none;border:0;font-size:15px;line-height:1;cursor:${edit&&crmIsLead()?"pointer":"default"};color:${b.exclusive?"#F2B54A":"#CBB8C2"}">${b.exclusive?"★":"☆"}</button></td>
@@ -9784,11 +9820,11 @@ function tplCrmBloggers(){
         <td style="max-width:210px;overflow:hidden;text-overflow:ellipsis">${edit ? `<span class="crm-icom" data-id="${escapeHtml(b.id)}" title="${escapeHtml(b.lastComment||"")}" style="cursor:text;${b.lastComment?"color:#6E6168":"color:#D6337E"}">${escapeHtml((b.lastComment||"добавить…").slice(0,40))}${(b.lastComment||"").length>40?"…":""}</span>` : `<span class="mut" title="${escapeHtml(b.lastComment||"")}">${escapeHtml((b.lastComment||"—").slice(0,40))}</span>`}</td>
         <td>${b.manager ? `<span class="pv-st s-m">${escapeHtml(b.manager)}</span>` : `<span class="mut">—</span>`}</td>
         ${cols.map(([k])=>`<td${right.has(k)?' style="text-align:right"':""}>${cell(k,b)}</td>`).join("")}
-        <td style="white-space:nowrap"><button class="btn btn-sm crm-act crm-pay" data-id="${escapeHtml(b.id)}" title="Подать на оплату">💳</button> <button class="btn btn-sm crm-act crm-dlv" data-id="${escapeHtml(b.id)}" title="Заявка на доставку">📦</button> <button class="btn btn-sm crm-deal" data-id="${escapeHtml(b.id)}">+ Интеграция</button>${crmIsLead() && edit ? ` <button class="btn btn-sm crm-del" data-id="${escapeHtml(b.id)}" title="Удалить" style="color:#C42B45;padding:0 9px">✕</button>` : ""}</td>
+        <td class="crmv-act"><button class="crmv-i crm-deal" data-id="${escapeHtml(b.id)}" title="Завести интеграцию в Barter Box">+ Интеграция</button><button class="crmv-i crm-act crm-pay" data-id="${escapeHtml(b.id)}" title="Подать на оплату">💳</button><button class="crmv-i crm-act crm-dlv" data-id="${escapeHtml(b.id)}" title="Заявка на доставку">🎁</button>${edit && (crmIsLead() || b.manager===UI.actorName) ? `<button class="crmv-i crmv-del crm-del1" data-id="${escapeHtml(b.id)}" data-n="${escapeHtml(b.nick||b.name||"")}" title="Удалить">🗑</button>` : ""}</td>
       </tr>`).join("") : `<tr><td colspan="${cols.length+8}" class="empty">${CRM.loading ? "Загружаю…" : "Ничего не нашлось"}</td></tr>`}</tbody>
     </table>
   </div>
-  ${L && L.total > L.limit ? `<div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:10px"><span class="mut" style="font-size:12.5px">${fmtNum(from)}–${fmtNum(to)} из ${fmtNum(L.total)}</span><button class="btn btn-sm" id="crm-prev" ${L.page<=1?"disabled":""}>‹ Назад</button><button class="btn btn-sm" id="crm-next" ${to>=L.total?"disabled":""}>Далее ›</button></div>` : ""}`;
+  ${L && L.total > L.limit ? `<div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:10px"><span class="mut" style="font-size:12.5px">${fmtNum(from)}–${fmtNum(to)} из ${fmtNum(L.total)}</span><button class="btn btn-sm" id="crm-prev" ${L.page<=1?"disabled":""}>‹ Назад</button><button class="btn btn-sm" id="crm-next" ${to>=L.total?"disabled":""}>Далее ›</button></div>` : ""}</div>`;
 }
 async function crmInlineSave(id, body, label){
   const prevItem = CRM.list && CRM.list.items.find(x=>x.id===id);
@@ -9826,7 +9862,8 @@ function wireCrmBloggers(){
   on("crm-status", v=>set("status", v)); on("crm-who", v=>set("who", v)); on("crm-worked", v=>set("worked", v)); on("crm-batch", v=>set("batch_id", v));
   on("crm-sort", v=>{ CRM.f.col=""; set("sort", v); });
   document.querySelectorAll("th[data-col]").forEach(th=> th.onclick = ()=>{ const k=th.dataset.col; if(CRM.f.col===k) CRM.f.dir = CRM.f.dir==="desc"?"asc":"desc"; else { CRM.f.col=k; CRM.f.dir="desc"; } reload(); });
-  const ft=document.getElementById("crm-ftoggle"); if(ft) ft.onclick = ()=>{ CRM.showFilters=!CRM.showFilters; crmRepaint(); };
+  const ft=document.getElementById("crm-ftoggle"); if(ft) ft.onclick = ()=>{ CRM.showFilters=!CRM.showFilters; try{ localStorage.setItem("bb_crm_filters", CRM.showFilters?"1":"0"); }catch(e){} crmRepaint(); };
+  const clr=document.getElementById("crm-clear"); if(clr) clr.onclick = ()=>{ for(const k of CRM_FILTER_KEYS) CRM.f[k] = typeof CRM.f[k]==="boolean" ? false : ""; Object.assign(CRM.f, {q:"", status:"", who:"all", worked:"", col:""}); reload(); };
   document.querySelectorAll(".crm-fi").forEach(el=> el.oninput = ()=>{ clearTimeout(crmFilterTimer); crmFilterTimer = setTimeout(()=>{ CRM.f[el.dataset.k] = el.value.replace(/[^\d.,]/g,"").replace(",","."); const k=el.dataset.k; reload(); setTimeout(()=>{ const x=document.querySelector(`.crm-fi[data-k="${k}"]`); if(x){ x.focus(); x.setSelectionRange(x.value.length,x.value.length); } }, 600); }, 600); });
   document.querySelectorAll(".crm-fs").forEach(el=> el.onchange = ()=> set(el.dataset.k, el.value));
   document.querySelectorAll(".crm-fc").forEach(el=> el.onchange = ()=> set(el.dataset.k, el.checked));
@@ -9850,6 +9887,10 @@ function wireCrmBloggers(){
   { const it = id=> ((CRM.list && CRM.list.items) || []).find(x=> x.id===id);
     document.querySelectorAll(".crm-pay").forEach(b=> b.onclick = e=>{ e.stopPropagation(); const x = it(b.dataset.id); if(x) modalPayNew({nick:x.nick || "", crmId:x.id, prices:x.price}); });
     document.querySelectorAll(".crm-dlv").forEach(b=> b.onclick = e=>{ e.stopPropagation(); const x = it(b.dataset.id); if(x) modalDlvNew({nick:x.nick || "", crmId:x.id}); }); }
+  document.querySelectorAll(".crm-del1").forEach(b=> b.onclick = async (e)=>{ e.stopPropagation(); const id = b.dataset.id;
+    try{ await apiFetch("/api/crm/bloggers/" + encodeURIComponent(id), {method:"DELETE"}); if(CRM.list){ CRM.list.items = CRM.list.items.filter(x=> x.id!==id); CRM.list.total--; } CRM.meta = null; crmRepaint();
+      undoBar("Удалён @" + (b.dataset.n||"").replace(/^@/,""), async ()=>{ await apiFetch("/api/crm/bloggers/" + encodeURIComponent(id) + "/restore", {method:"POST"}); CRM.meta = null; crmLoad(); }); }
+    catch(err){ toast(err.message, true); } });
   document.querySelectorAll(".crm-deal").forEach(b=> b.onclick = async (e)=>{ e.stopPropagation(); try{ const x = await CrmApi.get(b.dataset.id); crmOpenDeal(x); }catch(err){ toast(err.message,true); } });
   const cb=document.getElementById("crm-cols"); if(cb) cb.onclick = ()=>{
     openModal(`<h3>Колонки</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 16px">${CRM_COLS.map(([k,t])=>`<label style="display:flex;gap:6px;font-size:13px"><input type="checkbox" class="cc-k" value="${k}" ${CRM.cols.has(k)?"checked":""}>${t}</label>`).join("")}</div><div class="modal-actions"><button class="btn btn-ghost" id="cc-all">Все</button><button class="btn btn-primary" id="cc-ok">Готово</button></div>`);
@@ -9861,7 +9902,7 @@ function wireCrmBloggers(){
   const db=document.getElementById("crm-dups"); if(db) db.onclick = modalCrmDups;
   const ib=document.getElementById("crm-import"), ifile=document.getElementById("crm-import-file");
   if(ib && ifile){ ib.onclick = ()=> ifile.click(); ifile.onchange = async ()=>{ const file = ifile.files[0]; if(!file) return; const fd = new FormData(); fd.append("file", file);
-    try{ const r = await withBusy(ib, ()=> apiFetch("/api/crm/import", {method:"POST", body:fd})); toast(`Импорт: добавлено ${r.added}, обновлено ${r.updated}${r.skipped?", пропущено "+r.skipped:""}`); CRM.meta=null; CRM.batches=null; reload(); if(r.errors && r.errors.length) openModal(`<h3>Пропущенные строки</h3><div style="font-size:12.5px">${r.errors.map(escapeHtml).join("<br>")}</div><div class="modal-actions"><button class="btn btn-primary" onclick="closeModal()">Ок</button></div>`); }
+    try{ const r = await withBusy(ib, ()=> apiFetch("/api/crm/import", {method:"POST", body:fd})); toast(`Импорт: добавлено ${r.added}, обновлено ${r.updated}${r.skipped?", пропущено "+r.skipped:""}`); CRM.meta=null; CRM.batches=null; reload(); if((r.errors && r.errors.length) || (r.similarSkipped && r.similarSkipped.length)) openModal(`<h3>Импорт: ${r.added} добавлено, ${r.updated} уже были (обновлены)</h3>${(r.similarSkipped||[]).length ? `<div style="font-weight:700;margin:6px 0">Не добавлены — похожий ник уже в базе (${r.similarSkipped.length}):</div><div style="font-size:12.5px;max-height:40vh;overflow:auto">${r.similarSkipped.map(x=> "строка " + x.row + ": @" + escapeHtml(x.nick||"") + " ≈ " + escapeHtml(x.like||"")).join("<br>")}</div><div class="mut" style="font-size:12px;margin-top:4px">Если это другой блогер — добавьте его вручную через «+ Добавить» с отметкой «это другой блогер».</div>` : ""}${(r.errors||[]).length ? `<div style="font-weight:700;margin:10px 0 6px">Пропущенные строки:</div><div style="font-size:12.5px">${r.errors.map(escapeHtml).join("<br>")}</div>` : ""}<div class="modal-actions"><button class="btn btn-primary" onclick="closeModal()">Ок</button></div>`); }
     catch(e){ toast(e.message, true); } ifile.value=""; }; }
   const nb=document.getElementById("crm-new"); if(nb) nb.onclick = modalCrmNew;
   const cut=document.getElementById("crm-cutover"); if(cut) cut.onclick = modalCrmCutover;
@@ -10051,22 +10092,35 @@ function modalCrmNew(){
       <details style="grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px"><summary style="cursor:pointer;font-size:12px;font-weight:700;text-transform:uppercase;color:var(--ink-mute)">Реквизиты ИП и документы</summary>
         <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;margin-top:8px">${CRM_REQ_FIELDS.map(([k,l,ph])=>`<div class="field"><label>${l}</label><input class="cn-req" data-k="${k}" placeholder="${escapeHtml(ph)}"></div>`).join("")}</div></details>
     </div>
-    <div class="login-hint" style="text-align:left">Сначала проверим, нет ли его уже в базе.</div>
+    <div id="cn-dup" class="login-hint" style="text-align:left">Ник и ссылки проверяются по всей базе — дубль добавить нельзя.</div>
     <div class="modal-actions"><button class="btn btn-ghost" id="cn-cancel">Отмена</button><button class="btn btn-primary" id="cn-save">Добавить</button></div>`);
   document.getElementById("cn-cancel").onclick = closeModal;
+  // 08.12.2026 (Нина): дубли пресекаем сразу — проверка при вводе ника/ссылок
+  let cnDup = {exact:null, similar:[]}, cnTimer = null, cnSeq = 0;
+  const cnBox = document.getElementById("cn-dup"), cnSave = document.getElementById("cn-save");
+  const cnPaint = ()=>{ if(cnDup.exact){ cnBox.style.cssText = "text-align:left;background:#FDECEC;border:1px solid #F5C2C2;color:#7A1F1F"; cnBox.innerHTML = `⛔ <b>Уже есть в базе: @${escapeHtml(cnDup.exact.nick||"")}</b> — ведёт ${escapeHtml(cnDup.exact.manager||"никто")}. <a href="#" id="cn-open">Открыть карточку</a>`; cnSave.disabled = true;
+      const o = document.getElementById("cn-open"); if(o) o.onclick = (e)=>{ e.preventDefault(); closeModal(); modalCrmBlogger(cnDup.exact.id); }; }
+    else if(cnDup.similar.length){ cnBox.style.cssText = "text-align:left;background:#FFF7E6;border:1px solid #F3D9A4;color:#6B4A00"; cnBox.innerHTML = `⚠️ <b>Похожий ник уже есть:</b> ${cnDup.similar.map(x=> "@"+escapeHtml(x.nick||"")+(x.manager?" ("+escapeHtml(x.manager)+")":"")).join(", ")}<br><label style="display:inline-flex;gap:6px;align-items:center;margin-top:6px;cursor:pointer"><input type="checkbox" id="cn-notsim"> Проверила — это другой блогер</label>`; cnSave.disabled = true;
+      document.getElementById("cn-notsim").onchange = e=>{ cnSave.disabled = !e.target.checked; }; }
+    else { cnBox.style.cssText = "text-align:left"; cnBox.textContent = "Ник и ссылки проверяются по всей базе — дубль добавить нельзя."; cnSave.disabled = false; } };
+  const cnCheck = ()=>{ clearTimeout(cnTimer); cnTimer = setTimeout(async ()=>{ const v = id=> document.getElementById(id).value.trim(); const seq = ++cnSeq;
+    const q = {name: v("cn-name"), ig: v("cn-ig"), tt: v("cn-tt")}; if(!q.name && !q.ig && !q.tt){ cnDup = {exact:null, similar:[]}; cnPaint(); return; }
+    try{ const r = await apiFetch("/api/crm/check-nick?" + new URLSearchParams(q).toString()); if(seq===cnSeq){ cnDup = r; cnPaint(); } }catch(e){} }, 450); };
+  ["cn-name","cn-ig","cn-tt"].forEach(id=>{ const el = document.getElementById(id); el.addEventListener("input", cnCheck); el.addEventListener("blur", cnCheck); });
   document.getElementById("cn-save").onclick = async (e)=>{
     const v = id=> document.getElementById(id).value.trim();
     const nick = v("cn-name").replace(/^@/,""); if(!nick) return toast("Укажите ник", true);
     let ig = v("cn-ig"); if(ig && !/^https?:/i.test(ig)) ig = "https://www.instagram.com/" + ig.replace(/^@/,"") + "/";
     let tt = v("cn-tt"); if(tt && !/^https?:/i.test(tt)) tt = "https://www.tiktok.com/@" + tt.replace(/^@/,"");
     const ipRequisites = {}; document.querySelectorAll(".cn-req").forEach(i=>{ if(i.value.trim()) ipRequisites[i.dataset.k] = i.value.trim(); });
-    try{ const nb = await withBusy(e.target, ()=> CrmApi.create({ name: "@"+nick, instagram: ig, tiktok: tt, whatsapp: v("cn-wa"),
+    const notSimilar = !!(document.getElementById("cn-notsim") && document.getElementById("cn-notsim").checked);
+    try{ const nb = await withBusy(e.target, ()=> CrmApi.create({ notSimilar, name: "@"+nick, instagram: ig, tiktok: tt, whatsapp: v("cn-wa"),
         followers: v("cn-fol"), reach: v("cn-reach"), storiesReach: v("cn-sreach"), followersTT: v("cn-folt"), reachTT: v("cn-reacht"), er: v("cn-er"),
         priceReels: v("cn-pr"), priceTiktok: v("cn-pt"), priceBoth: v("cn-pb"), priceStories: v("cn-ps"), category: v("cn-cat"),
         status: v("cn-st"), manager: v("cn-mgr"), managerInstagram: v("cn-mig"), managerWhatsapp: v("cn-mwa"), lastComment: v("cn-comment"), notes: v("cn-notes"),
         ipRequisites: Object.keys(ipRequisites).length ? ipRequisites : undefined }));
       closeModal(); toast("Добавлен"); CRM.meta = null; crmLoad(); modalCrmBlogger(nb.id); }
-    catch(err){ toast(err.message, true); }
+    catch(err){ toast(err.message, true); cnCheck(); }
   };
 }
 
@@ -10838,7 +10892,15 @@ const tzbApprover = (d, v)=> v && TZB_LEAD_AUTHORS.includes(tzbClaudeAuthor(v)) 
 const tzbCanApprove = (d, v)=> TZB_ALL.includes(UI.actorName) || UI.actorName===tzbApprover(d, v);
 const tzbFrom = v=>{ const m = String(v.approvedBy||"").match(/Claude\s*·\s*(.+)$/i); return m ? "от "+tzbAuthor(m[1].trim())+" через Claude, ждёт проверки" : String(v.approvedBy||""); };
 const tzbNeedsLead = v=> /^(на проверке|Claude)/i.test(String(v&&v.approvedBy||"")) && !(v&&v.leadApprovedBy);
-async function tzbLoad(){ TZB.loading = true; try{ TZB.data = await apiFetch("/api/automation/brief-requests"); TZB.err = null; }catch(e){ TZB.err = e.message; TZB.data = {requests:[], sent:[]}; }
+// 08.12.2026 (Нина): отклонить ТЗ — с причиной; причина видна в «Отклонено» и в истории
+function tzbAskReason(title){ return new Promise(res=>{ openModal(`<h3 style="margin:0 0 6px">Отклонить ТЗ</h3><div class="mut" style="margin-bottom:8px">${escapeHtml(title||"")}</div>
+  <div class="field"><label>Почему отклонено? <b style="color:#D6337E">*</b></label><textarea id="tzr-reason" rows="4" placeholder="Например: хук слабый, нет демонстрации текстуры, не тот товар…" style="width:100%"></textarea></div>
+  <div class="mut" style="font-size:12px">Комментарий увидит менеджер — в «Базе ТЗ» (раздел «Отклонено») и в истории.</div>
+  <div class="modal-actions"><button class="btn btn-ghost" id="tzr-no">Отмена</button><button class="btn btn-primary" id="tzr-ok" style="background:var(--bad)">Отклонить</button></div>`);
+  const t = document.getElementById("tzr-reason"); t.focus();
+  document.getElementById("tzr-no").onclick = ()=>{ closeModal(); res(null); };
+  document.getElementById("tzr-ok").onclick = ()=>{ const v = t.value.trim(); if(v.length < 3){ toast("Напишите, почему отклонено", true); t.focus(); return; } closeModal(); res(v); }; }); }
+async function tzbLoad(){ TZB.loading = true; apiFetch("/api/automation/brief-rejections").then(r=>{ TZB.rej = (r && r.items) || []; if(UI.tab==="tzBase") render(); }).catch(()=>{}); try{ TZB.data = await apiFetch("/api/automation/brief-requests"); TZB.err = null; }catch(e){ TZB.err = e.message; TZB.data = {requests:[], sent:[]}; }
   try{ TZB.unl = ((await apiFetch("/api/automation/brief-unlinked")) || {}).items || []; }catch(e){ TZB.unl = []; }
   { const me = UI.actorName, sc = bbScopeNames() || ((isMgrOnly() || isLargeUser()) && me ? [me] : null); // ТЗ на рассмотрении — только своё / своей команды
     if(sc) TZB.unl = TZB.unl.filter(u=> sc.includes(tzbAuthor(u.author)) || tzbCands(u.handle).some(d=> sc.includes(String(d.responsible||"").trim()))); } TZB.loading = false; if(UI.tab==="tzBase") render(); }
@@ -10924,6 +10986,12 @@ function tplTzBase(){
       return row(`<div><a href="https://www.instagram.com/${escapeHtml(tzbH(u.handle))}/" target="_blank" rel="noopener" style="font-weight:800;color:#2B2228">@${escapeHtml(tzbH(u.handle))}</a> <span class="mut">· ${escapeHtml(String(u.product||"").slice(0,30))}</span></div><span>${escapeHtml(mgr)}</span><span><span class="pv-st s-w">Без интеграции</span></span><span class="mut">${u.hook?"«"+escapeHtml(String(u.hook).slice(0,70))+"» · ":""}<span style="color:#B7791F;font-weight:700">от ${escapeHtml(mgr)} через Claude ${u.createdAt?"· "+new Date(u.createdAt).toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}):""}</span></span>`,
         `<button class="btn btn-sm tzb-utext" data-b="${escapeHtml(u.briefId)}">Открыть</button>${uCan(u) ? `<button class="btn btn-sm btn-primary tzb-udec" data-b="${escapeHtml(u.briefId)}" data-d="approve">Утвердить</button><button class="btn btn-sm tzb-udec" data-b="${escapeHtml(u.briefId)}" data-d="reject" style="color:var(--bad)">Отклонить</button>` : `<span class="pv-st s-w">ждёт: ${escapeHtml(u.approver||"тимлид")}</span>`}${UI.readOnly ? "" : c.length ? `<select class="tzb-uint" data-b="${escapeHtml(u.briefId)}" style="max-width:230px">${c.map(d=> `<option value="${d.id}">№${d.id} · ${escapeHtml(String(d.product||"товар?").slice(0,22))} · ${d.plannedDate?ddmmStr(d.plannedDate):"без даты"} · ${escapeHtml(d.responsible||"—")}${microDealPublished(d)?" · вышло":""}</option>`).join("")}</select><button class="btn btn-sm tzb-uattach" data-b="${escapeHtml(u.briefId)}" title="Необязательно: привязать к интеграции, чтобы отправить через WhatsApp">Привязать</button>` : ""}`); }).join("")}
   </div>
+  ${(()=>{ const me = UI.actorName, sc = typeof bbScopeNames==="function" ? (bbScopeNames() || ((isMgrOnly() || isLargeUser()) && me ? [me] : null)) : null;
+    const since = Date.now() - 14*86400e3; const rj = (TZB.rej||[]).filter(r=> Date.parse(r.at) >= since && (!sc || sc.includes(String(r.manager||"").trim())));
+    if(!rj.length) return "";
+    return `<div class="panel" style="padding:0;margin-bottom:14px;overflow:hidden"><div style="padding:14px 16px"><b style="font-size:15px">Отклонено · ${rj.length}</b> <span class="mut" style="font-size:12px">за 14 дней — с причиной от тимлида</span></div>
+      ${rj.slice(0,60).map(r=> row(`<div><b>@${escapeHtml(r.nick||"—")}</b> <span class="mut">· ${escapeHtml(String(r.product||"").slice(0,30))}</span></div><span>${escapeHtml(r.manager||"—")}</span><span><span class="pv-st s-b">Отклонено</span></span><span><span class="mut">${escapeHtml(r.title||"ТЗ")} · ${escapeHtml(r.by||"")} · ${new Date(r.at).toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"})}</span><br><b style="color:#B42318">Причина:</b> ${escapeHtml(r.reason||"не указана")}</span>`,
+        r.pdf ? `<a class="btn btn-sm" target="_blank" rel="noopener" href="${escapeHtml(r.pdf)}">Открыть</a>` : "")).join("")}</div>`; })()}
   <div class="panel" style="padding:0;margin-bottom:14px;overflow:hidden">
     <div style="padding:14px 16px"><b style="font-size:15px">Утверждено · ${reviewOk.length + unlOk.length}</b> <span class="mut" style="font-size:12px">ждёт отправки — «Отправить блогеру», дальше уходит в WhatsApp само</span></div>
     ${reviewOk.length ? reviewOk.map(({d,v})=> row(`<div>${nick(d)}</div><span>${escapeHtml(d.responsible||"—")}</span><span><span class="pv-st s-ok">Утверждено</span></span><span class="mut">«${escapeHtml(v.title||"ТЗ")}»${v.leadApprovedBy?` · утвердил(а) ${escapeHtml(v.leadApprovedBy)}${/^Claude/i.test(String(v.approvedBy||""))?` · ${escapeHtml(tzbFrom(v).replace(/, ждёт проверки$/,""))}`:""}`:v.approvedBy?` · утвердил(а) ${escapeHtml(v.approvedBy)}`:""}</span>`,
@@ -11019,8 +11087,10 @@ function wireTzBase(){
   document.querySelectorAll(".tzb-req").forEach(b=> b.onclick = async ()=>{ try{ await withBusy(b, ()=> apiFetch('/api/automation/brief-request/'+b.dataset.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notes:""})})); toast("Запрос персонального ТЗ создан"); tzbLoad(); }catch(e){ toast(e.message,true); } });
   document.querySelectorAll(".tzb-utext").forEach(b=> b.onclick = ()=>{ const u = (TZB.unl||[]).find(x=> x.briefId===b.dataset.b); if(!u) return;
     openModal(`<h3 style="margin:0 0 6px">ТЗ @${escapeHtml(tzbH(u.handle))} · ${escapeHtml(u.product||"")}</h3><div class="mut" style="margin-bottom:8px">от ${escapeHtml(tzbAuthor(u.author))} через Claude${u.note?" · "+escapeHtml(u.note):""}</div><div class="tzb-md" style="font-size:12.5px;max-height:65vh;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px">${tzbMd(u.text||"")}</div><div style="text-align:right;margin-top:8px"><button class="btn" onclick="closeModal()">Закрыть</button></div>`); });
-  document.querySelectorAll(".tzb-udec").forEach(b=> b.onclick = async ()=>{ const ap = b.dataset.d==="approve"; if(!ap && !confirm("Отклонить это ТЗ?")) return;
-    try{ const r = await withBusy(b, ()=> apiFetch("/api/automation/brief-unlinked-decide", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({briefId:b.dataset.b, decision:b.dataset.d})}));
+  document.querySelectorAll(".tzb-udec").forEach(b=> b.onclick = async ()=>{ const ap = b.dataset.d==="approve"; let reason = "";
+    if(!ap){ const u0 = (TZB.unl||[]).find(x=> x.briefId===b.dataset.b); reason = await tzbAskReason(u0 ? "@" + tzbH(u0.handle) + " · " + (u0.product||"") : ""); if(reason===null) return; }
+    try{ const r = await withBusy(b, ()=> apiFetch("/api/automation/brief-unlinked-decide", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({briefId:b.dataset.b, decision:b.dataset.d, reason})}));
+      if(!ap) tzbLoad();
       if(ap){ const u = (TZB.unl||[]).find(x=> x.briefId===b.dataset.b); if(u) u.decision = r.decision; } else TZB.unl = (TZB.unl||[]).filter(x=> x.briefId!==b.dataset.b);
       toast(ap ? "ТЗ утверждено" : "ТЗ отклонено"); render(); }catch(e){ toast(e.message, true); } });
   document.querySelectorAll(".tzb-ucopy").forEach(b=> b.onclick = async ()=>{ const u = (TZB.unl||[]).find(x=> x.briefId===b.dataset.b); if(!u) return; try{ await navigator.clipboard.writeText(String(u.text||"").replace(/\*\*/g,"")); toast("Текст ТЗ скопирован"); }catch(e){ toast("Не скопировалось", true); } });
@@ -11028,8 +11098,8 @@ function wireTzBase(){
     try{ const r = await withBusy(b, ()=> apiFetch("/api/automation/brief-attach", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({briefId:b.dataset.b, integrationId:sel.value})}));
       toast(r.warning ? "Привязано, но: "+r.warning : "Привязано — через 1–2 минуты ТЗ появится с PDF в «На рассмотрении» у интеграции"); TZB.unl = (TZB.unl||[]).filter(x=> x.briefId!==b.dataset.b); render(); setTimeout(async ()=>{ await DataManager.refresh(); TZB.data = null; render(); }, 90000); }catch(e){ toast(e.message, true); } });
   // 30.11.2026 (Нина): тимлид/руководитель может отклонить ТЗ на рассмотрении — оно убирается из интеграции.
-  document.querySelectorAll(".tzb-reject").forEach(b=> b.onclick = async ()=>{ if(!confirm(`Отклонить ТЗ «${b.dataset.t}»? Оно уберётся из интеграции, менеджер сможет запросить новое.`)) return;
-    try{ await withBusy(b, ()=> apiFetch('/api/automation/brief-remove/'+b.dataset.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({versionId:b.dataset.v})}));
+  document.querySelectorAll(".tzb-reject").forEach(b=> b.onclick = async ()=>{ const reason = await tzbAskReason(`«${b.dataset.t}» — уберётся из интеграции, менеджер сможет запросить новое`); if(reason===null) return;
+    try{ await withBusy(b, ()=> apiFetch('/api/automation/brief-remove/'+b.dataset.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({versionId:b.dataset.v, reason})})); tzbLoad();
       const d = (DataManager.state.microInfluencerDeals||[]).find(x=> String(x.id)===String(b.dataset.id)); if(d && d.flowBriefHistory) d.flowBriefHistory = d.flowBriefHistory.filter(x=> x.versionId!==b.dataset.v);
       toast("ТЗ отклонено"); render(); DataManager.refresh().then(()=>{ if(UI.tab==="tzBase") render(); }).catch(()=>{}); }catch(e){ toast(e.message, true); } });
   document.querySelectorAll(".tzb-approve").forEach(b=> b.onclick = async ()=>{ try{ const r = await withBusy(b, ()=> apiFetch('/api/automation/brief-approve/'+b.dataset.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({versionId:b.dataset.v})})); const d = (DataManager.state.microInfluencerDeals||[]).find(x=> String(x.id)===String(b.dataset.id)); const v = d && (d.flowBriefHistory||[]).find(x=> x.versionId===b.dataset.v); if(v) Object.assign(v, {leadApprovedBy:r.leadApprovedBy, leadApprovedAt:r.leadApprovedAt}); toast("ТЗ утверждено — теперь можно отправить блогеру"); render(); }catch(e){ toast(e.message,true); } });
