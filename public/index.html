@@ -11664,7 +11664,7 @@ function modalSendTz(tzId){
       const body = S.dealId ? {dealId:S.dealId, tzId:x.id, text:$("st-text").value} : {dealId:0, tzId:x.id, text:$("st-text").value, phone:S.phone, nick:S.nick};
       if(!S.dealId && !String(S.phone).replace(/\D/g,"")){ toast("Укажите номер WhatsApp блогера", true); return; }
       try{ const r = await withBusy(e.target, async ()=>{ let pdfOk = false; try{ pdfOk = await tzEnsurePdf(x.id); }catch(pe){ console.warn("PDF ТЗ:", pe); }
-          if(!pdfOk && !confirm("Не получилось собрать PDF — отправить ТЗ ссылкой?")) throw new Error("Отменено");
+          if(!pdfOk) throw new Error("не получилось собрать PDF — обновите страницу и попробуйте ещё раз (ссылкой ТЗ больше не отправляется)");
           return apiFetch("/api/coord/send-tz", {method:"POST", headers:jsonHeaders, body:JSON.stringify(body)}); }); closeModal(); toast("ТЗ отправлено блогеру " + (r.pdf ? "PDF-файлом" : "ссылкой") + " ✓ ("+(r.via||"")+")"); DataManager.refresh().then(()=> render()).catch(()=>{}); }catch(err){ toast("Не отправилось: "+err.message, true); } };
   };
   $("st-nick").onchange = ()=>{ S.nick = bbNickNorm($("st-nick").value) || $("st-nick").value.trim(); S.dealId = null; S.phone = ""; paint(); };
