@@ -999,7 +999,7 @@ app.get("/api/state", requireAuth, (req,res)=>{
     // 30.11.2026: Алтынай — только крупные и планер со своими; микро/средние других ей не отдаём.
     return res.json({...state, influencerDeals: (state.influencerDeals || []).filter(own), ...(n === "Алтынай" ? {microInfluencerDeals: (state.microInfluencerDeals || []).filter(own)} : {})});
   }
-  if(req.session && req.session.role === "marketer" && accountsMod.lvlOf(n) === "lead"){
+  if(req.session && req.session.role === "marketer" && accountsMod.lvlOf(n) === "lead" && !accountsMod.dashAll(n)){
     const set = new Set(accountsMod.scopeOf(n));
     return res.json({...state, microInfluencerDeals: (state.microInfluencerDeals || []).filter(d=> { const r = String(d.responsible || "").trim(); return !r || set.has(r); })});
   }
@@ -1075,7 +1075,7 @@ app.post("/api/auth/login", (req,res)=>{
 app.get("/api/auth/me", requireAuth, (req,res)=>{
   const s = req.session || {};
   const lvl = s.lvl || accountsMod.lvlOf(s.name) || null;
-  res.json({role: s.role, name: s.name || null, readOnly: !!s.readOnly, canExport: !!s.canExport, staff: STAFF_NAMES, lvl, team: lvl==="lead" ? accountsMod.teamOf(s.name) : []});
+  res.json({role: s.role, name: s.name || null, readOnly: !!s.readOnly, canExport: !!s.canExport, staff: STAFF_NAMES, lvl, team: lvl==="lead" ? accountsMod.teamOf(s.name) : [], dashAll: accountsMod.dashAll(s.name)});
 });
 
 // ---------- авторизация водителя (по номеру телефона, на который его добавили) ----------

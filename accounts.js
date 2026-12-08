@@ -45,6 +45,10 @@ function scopeOf(name) {
   if (l === "lead") return [name].concat(TEAMS[name] || []);
   return [name];
 }
+// 08.12.2026 (Нина): Сая видит дашборд по всем менеджерам (интеграции микро/средние — все, не только своя команда).
+// Оплаты, ТЗ на рассмотрении, диалоги и рабочий стол — по-прежнему своя команда.
+const DASH_ALL = new Set(["Сая"]);
+function dashAll(name) { return DASH_ALL.has(String(name || "").trim()); }
 function leadOf(name) { for (const [l, m] of Object.entries(TEAMS)) if (m.includes(name)) return l; return null; }
 
 function createAccounts({ dataDir }) {
@@ -124,4 +128,4 @@ function createAccounts({ dataDir }) {
   return { ready, verify, hasPassword, invite, inviteUser, accept, setPassword, setDisabled, list };
 }
 
-module.exports = { createAccounts, lvlOf, teamOf, leadOf, scopeOf, largeOwn, TEAMS };
+module.exports = { createAccounts, lvlOf, teamOf, leadOf, scopeOf, largeOwn, dashAll, TEAMS };
