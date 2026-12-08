@@ -2758,7 +2758,7 @@ function microPlanPerResponsible(month, responsible){
 // Общий план команды на месяц (только с октября 2026; раньше — сумма личных планов).
 function microTeamPlan(month){
   if(!month || month < MICRO_PLAN_V2_FROM_MONTH) return null;
-  const sc = bbScopeNames(); // тимлиду — план своей команды (сумма личных планов)
+  const sc = bbDashScope(); // тимлиду — план своей команды (сумма личных планов)
   if(sc) return { bloggers: sc.reduce((a,n)=> a + (microPlanPerResponsible(month, n) || 0), 0), integrations: sc.reduce((a,n)=> a + (microIntPlanFor(month, n) || 0), 0) };
   return {
     bloggers: planValue(month, "team", "micro", "bloggers") || (MONTH_PLANS[month] ? Object.values(MONTH_PLANS[month]).reduce((a,v)=> a+v[1], 0) : MICRO_TEAM_PLAN_BLOGGERS),
@@ -2813,7 +2813,7 @@ function microResponsibleSummary(month){
     // (MICRO_PLAN_BY_MANAGER): ушедшие (Алтынай, Эльмира) не висят пустыми строками. Любой
     // менеджер, у которого в месяце есть интеграции, всё равно показывается (новый — с планом 40).
     let zeroRowNames = (month && month >= MICRO_PLAN_V2_FROM_MONTH) ? Object.keys(microPlanTableFor(month)) : microKnownResponsibles();
-    const sc = bbScopeNames(); if(sc) zeroRowNames = zeroRowNames.filter(n=> sc.includes(n));
+    const sc = bbDashScope(); if(sc) zeroRowNames = zeroRowNames.filter(n=> sc.includes(n));
     zeroRowNames.forEach(name=>{
       if(!map[name]) map[name] = {responsible:name, bloggers:new Map(), forProduct:new Set(), problem:new Set(), dealsCount:0, inProgress:0, published:0, totalReach:0, reachNoViral:0, viralCount:0};
     });
@@ -3659,7 +3659,7 @@ const STAFF_GROUPS = [["Менеджеры",["Камила","Зарина","Ма
         if(!data.name && !actor){ toast("Выберите ваше имя", true); return; }
         saveActor(data.name || actor);
         UI.role = data.role || role; UI.authToken = data.token; UI.readOnly = !!data.readOnly; UI.canExport = !!data.canExport; saveSession(); UI.tab = ["Ольга","Алтынай","Айгерим"].includes(data.name||actor) ? "dashboard" : "desk";
-        try{ const me = await Api.me(); UI.lvl = me.lvl || null; UI.team = me.team || []; }catch(e){}
+        try{ const me = await Api.me(); UI.lvl = me.lvl || null; UI.team = me.team || []; UI.dashAll = !!me.dashAll; }catch(e){}
         await DataManager.load(); // токена не было до этого момента — предыдущая попытка загрузки данных 401'ится
         render();
         await maybeOpenFlowCrmProfile();
@@ -3733,6 +3733,8 @@ function isAltOnly(){ return UI.role==="marketer" && UI.actorName==="Алтын�
 // 27.11.2026 (Нина): руководство (Сауле, Мария, Константин) видит всё, но без Рабочего стола и без уведомлений от менеджеров.
 function isBoss(){ return UI.role==="marketer" && ["Сауле","Мария","Константин","Аяужан"].includes(UI.actorName); }
 // Чьи данные видит тимлид: себя и свою команду (null — без ограничений).
+// 08.12.2026 (Нина): дашборд, план месяца и сводка — Сая видит всех менеджеров
+function bbDashScope(){ return UI.dashAll ? null : bbScopeNames(); }
 function bbScopeNames(){ return UI.role==="marketer" && UI.lvl==="lead" && UI.actorName ? [UI.actorName].concat(UI.team||[]) : null; }
 function tabsForRole(){
   const t = tabsForRoleRaw().filter(x=> !(isBoss() && x.id==="desk"));
@@ -4944,7 +4946,7 @@ function dcShort(v){ if(v==null || !isFinite(v)) return "—"; const a = Math.ab
 // 03.12.2026 Нина: план месяца на дашборде — сводка команды полосами + таблица по менеджерам и товарам
 function dashMonthPlanHtml(M, mgr){
   const t = MONTH_PLANS[M]; if(!t) return "";
-  const sc = typeof bbScopeNames==="function" ? bbScopeNames() : null;
+  const sc = typeof bbDashScope==="function" ? bbDashScope() : null;
   let names = Object.keys(t).filter(n=> !sc || sc.includes(n)); if(mgr) names = names.filter(n=> n===mgr); if(!names.length) return "";
   const mini = (dark, light, plan, limit)=>{ const mx = Math.max(plan, light, 1), w = v=> Math.min(100, v/mx*100).toFixed(1), over = limit && light > plan;
     return `<div style="position:relative;height:8px;background:#FBEFF4;border-radius:5px;overflow:hidden;margin-top:3px"><div style="position:absolute;left:0;top:0;bottom:0;width:${w(plan)}%;border-right:2px solid #E7A9C4"></div><div style="position:absolute;left:0;top:0;bottom:0;width:${w(light)}%;background:${over?"#F6B8B8":"#F3C7D7"}"></div><div style="position:absolute;left:0;top:0;bottom:0;width:${w(dark)}%;background:${over?"#C0392B":"#D6337E"}"></div></div>`; };
@@ -11195,7 +11197,15 @@ function wirePaidBanner(){
   document.querySelectorAll(".paid-skip").forEach(b=> b.onclick = ()=> send([+b.dataset.id], b, true));
 }
 async function myDlvLoad(){ MYDLV.loading = true; MYDLV.who = myWho(); MYDLV.at = Date.now(); try{ MYDLV.data = await apiFetch("/api/delivery-requests"); }catch(e){ MYDLV.data = {items:[]}; } MYDLV.loading = false; if(UI.tab==="desk") renderDeskTab(); if(UI.tab==="deliveryReq") render(); }
-const DLV = { st:"new", city:"", mgr:"", sel:new Set() };
+const DLV = { st:"new", city:"", mgr:"", q:"", sel:new Set() };
+// 08.12.2026 (Нина): поиск блогера в «Доставках» — по нику, имени, телефону, адресу, городу, менеджеру и товарам; при поиске — по всем статусам
+function dlvQ(){ return String(DLV.q||"").trim().toLowerCase().replace(/^@/, ""); }
+function dlvFilter(all){ const q = dlvQ(), qd = q.replace(/\D/g, "");
+  return all.filter(r=>{
+    if(q){ const hay = [r.blogger, r.manager, r.city, r.address, r.note, ...(r.items||[]).map(x=> x.name)].map(x=> String(x||"").toLowerCase()).join(" ");
+      if(!(hay.includes(q) || (qd.length >= 4 && String(r.phone||"").replace(/\D/g, "").includes(qd)))) return false; }
+    else if(DLV.st!=="all" && r.status!==DLV.st) return false;
+    return (!DLV.city || r.city===DLV.city) && (!DLV.mgr || r.manager===DLV.mgr); }); }
 const DLV_LABEL = {new:"Новая", sent:"Подано логисту", delivered:"Доставлено", failed:"Не доставлено"};
 const DLV_CLS = {new:"s-a", sent:"s-blue", delivered:"s-ok", failed:"s-b"};
 function dlvDefaultCost(city){ const c = String(city||"").toLowerCase(); return /алмат/.test(c) ? 1200 : /астан/.test(c) ? 2400 : c ? 2900 : 0; }
@@ -11203,7 +11213,7 @@ function tplDeliveryReq(){
   if(myStale(MYDLV)) setTimeout(myDlvLoad, 0);
   const okD = MYDLV.data && MYDLV.who===myWho(); const all = (okD && MYDLV.data.items) || [], lead = !!(okD && MYDLV.data.lead);
   const cities = [...new Set(all.map(r=> r.city).filter(Boolean))].sort((a,b)=> a.localeCompare(b,"ru")), mgrs = [...new Set(all.map(r=> r.manager).filter(Boolean))].sort((a,b)=> a.localeCompare(b,"ru"));
-  let items = all.filter(r=> DLV.st==="all" || r.status===DLV.st); if(DLV.city) items = items.filter(r=> r.city===DLV.city); if(DLV.mgr) items = items.filter(r=> r.manager===DLV.mgr);
+  const items = dlvFilter(all);
   const n = s=> all.filter(r=> r.status===s).length, sel = items.filter(r=> DLV.sel.has(r.id));
   const what = r=> r.items.map(x=> escapeHtml(x.name) + (x.qty>1 ? " ×"+x.qty : "")).join(", ");
   return `
@@ -11212,7 +11222,8 @@ function tplDeliveryReq(){
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" id="dlv-new">+ Заявка на доставку</button>${lead ? `<div style="display:flex;gap:8px"><button class="btn" id="dlv-import">Импорт списка (Excel)</button><input type="file" id="dlv-import-file" accept=".xlsx,.xls,.csv" style="display:none"><button class="btn" id="dlv-excel">Excel по фильтру</button></div>` : ""}</div>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-    ${["new","sent","delivered","failed","all"].map(k=>`<button class="pv-chip dlv-st ${DLV.st===k?"on":""}" data-k="${k}">${k==="all"?"Все":DLV_LABEL[k]} <span class="n">${k==="all"?all.length:n(k)}</span></button>`).join("")}
+    <input class="pv-inp" id="dlv-q" type="search" placeholder="Поиск блогера: ник, имя, телефон, адрес" value="${escapeHtml(DLV.q||"")}" style="min-width:260px">${dlvQ() ? `<span class="mut" style="font-size:12px">найдено ${items.length} · по всем статусам</span>` : ""}
+    ${["new","sent","delivered","failed","all"].map(k=>`<button class="pv-chip dlv-st ${DLV.st===k&&!dlvQ()?"on":""}" data-k="${k}">${k==="all"?"Все":DLV_LABEL[k]} <span class="n">${k==="all"?all.length:n(k)}</span></button>`).join("")}
     <select class="pv-inp" id="dlv-city"><option value="">Все города</option>${cities.map(c=>`<option ${DLV.city===c?"selected":""}>${escapeHtml(c)}</option>`).join("")}</select>
     ${lead ? `<select class="pv-inp" id="dlv-mgr"><option value="">Все менеджеры</option>${mgrs.map(c=>`<option ${DLV.mgr===c?"selected":""}>${escapeHtml(c)}</option>`).join("")}</select>` : ""}
   </div>
@@ -11232,9 +11243,12 @@ function tplDeliveryReq(){
 }
 function wireDeliveryReq(){
   const all = (MYDLV.data && MYDLV.data.items) || [], rr = ()=> render();
-  const vis = ()=> all.filter(r=> (DLV.st==="all" || r.status===DLV.st) && (!DLV.city || r.city===DLV.city) && (!DLV.mgr || r.manager===DLV.mgr));
+  const vis = ()=> dlvFilter(all);
+  { const qi = document.getElementById("dlv-q"); if(qi){ let t = null;
+      qi.oninput = ()=>{ clearTimeout(t); t = setTimeout(()=>{ DLV.q = qi.value; DLV.sel.clear(); DLV.qFocus = true; rr(); }, 250); };
+      if(DLV.qFocus){ DLV.qFocus = false; qi.focus(); const L = qi.value.length; try{ qi.setSelectionRange(L, L); }catch(e){} } } }
   { const dn = document.getElementById("dlv-new"); if(dn) dn.onclick = ()=> modalDlvNew({}); }
-  document.querySelectorAll(".dlv-st").forEach(b=> b.onclick = ()=>{ DLV.st = b.dataset.k; DLV.sel.clear(); rr(); });
+  document.querySelectorAll(".dlv-st").forEach(b=> b.onclick = ()=>{ DLV.st = b.dataset.k; DLV.q = ""; DLV.sel.clear(); rr(); });
   const ci = document.getElementById("dlv-city"); if(ci) ci.onchange = ()=>{ DLV.city = ci.value; rr(); };
   const mg = document.getElementById("dlv-mgr"); if(mg) mg.onchange = ()=>{ DLV.mgr = mg.value; rr(); };
   document.querySelectorAll(".dlv-sel").forEach(cb=> cb.onchange = ()=>{ cb.checked ? DLV.sel.add(+cb.dataset.id) : DLV.sel.delete(+cb.dataset.id); rr(); });
@@ -12926,7 +12940,7 @@ function renderInvite(token){
       if(p1.length < 8) return toast("Пароль — минимум 8 символов", true); if(p1 !== p2) return toast("Пароли не совпадают", true);
       try{ const r = await fetch("/api/auth/invite", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({token, password:p1})}); const d = await r.json(); if(!r.ok) throw Error(d.error||"Не сохранилось");
         history.replaceState(null, "", location.pathname); saveActor(d.name); UI.role = d.role || "marketer"; UI.authToken = d.token; UI.canExport = !!d.canExport; UI.readOnly = false; UI.tab = "desk"; saveSession();
-        try{ const me = await Api.me(); UI.lvl = me.lvl || null; UI.team = me.team || []; }catch(e){}
+        try{ const me = await Api.me(); UI.lvl = me.lvl || null; UI.team = me.team || []; UI.dashAll = !!me.dashAll; }catch(e){}
         await DataManager.load(); render(); toast("Пароль сохранён. Дальше входите по логину «"+j.login+"» и этому паролю"); }catch(e){ toast(e.message, true); } };
   }).catch(()=>{ const b = document.getElementById("inv-body"); if(b) b.textContent = "Нет связи с сервером"; });
 }
@@ -17005,7 +17019,7 @@ async function maybeOpenFlowCrmProfile(){const id=new URL(location.href).searchP
 document.addEventListener("DOMContentLoaded", async ()=>{
   loadSession();
   if(UI.authToken && UI.role && UI.role!=="driver"){
-    try{ const me = await Api.me(); UI.canExport = !!me.canExport; UI.lvl = me.lvl || null; UI.team = me.team || []; if(me.name) saveActor(me.name); saveSession(); }catch(e){}
+    try{ const me = await Api.me(); UI.canExport = !!me.canExport; UI.lvl = me.lvl || null; UI.team = me.team || []; UI.dashAll = !!me.dashAll; if(me.name) saveActor(me.name); saveSession(); }catch(e){}
     if(UI.actorName && !isLargeUser() && !isBoss() && UI.tab==="dashboard") UI.tab = "desk";
   }
   try{
