@@ -11037,28 +11037,51 @@ function tzMdToHtml(md){
 function tzPdfLib(){ if(window.html2pdf) return Promise.resolve(window.html2pdf); if(window.__h2pP) return window.__h2pP;
   window.__h2pP = new Promise((ok, no)=>{ const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"; sc.onload = ()=> ok(window.html2pdf); sc.onerror = ()=>{ window.__h2pP = null; no(new Error("Не загрузился модуль PDF")); }; document.head.appendChild(sc); });
   return window.__h2pP; }
+function tzPdfLibs(){ if(window.__tzLibsP) return window.__tzLibsP;
+  const load = src=> new Promise((ok, no)=>{ const sc = document.createElement("script"); sc.src = src; sc.onload = ok; sc.onerror = ()=> no(new Error("Не загрузился модуль PDF")); document.head.appendChild(sc); });
+  window.__tzLibsP = Promise.all([ window.html2canvas ? 0 : load("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"), (window.jspdf && window.jspdf.jsPDF) ? 0 : load("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js") ])
+    .then(()=> ({ h2c: window.html2canvas, JsPDF: window.jspdf.jsPDF })).catch(e=>{ window.__tzLibsP = null; throw e; });
+  return window.__tzLibsP; }
+// 08.12.2026: PDF собираем в отдельном невидимом iframe — на него не влияют прокрутка, ширина окна и стили сайта (раньше был пустой/обрезанный PDF)
+async function tzBuildPdfBlob(x){
+  const { h2c, JsPDF } = await tzPdfLibs();
+  const W = 760; // px ширина листа-контента
+  const ifr = document.createElement("iframe"); ifr.style.cssText = `position:fixed;left:-${W+200}px;top:0;width:${W}px;height:1200px;border:0;visibility:visible`; document.body.appendChild(ifr);
+  try{
+    const d = ifr.contentDocument; d.open(); d.write(`<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><style>
+      html,body{margin:0;padding:0;background:#fff} #tz{box-sizing:border-box;width:${W}px;padding:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#2B2228}
+      h1{font-size:22px;margin:0 0 8px} h2{font-size:17px;margin:18px 0 6px;color:#C2306F} h3{font-size:15px;margin:14px 0 4px} p{margin:5px 0}
+      table{border-collapse:collapse;width:100%;table-layout:fixed;margin:8px 0;font-size:12.5px} th,td{border:1px solid #E7D3DC;padding:5px 7px;vertical-align:top;text-align:left;word-break:break-word;overflow-wrap:anywhere}
+      th:first-child,td:first-child{width:20%} th{background:#FCE4EF} ul{margin:4px 0 4px 20px;padding:0} a{color:#2B2228;text-decoration:none}
+      .meta{color:#8A7B83;font-size:12px;margin-bottom:12px;border-bottom:1px solid #F1E1E8;padding-bottom:8px}</style></head><body>
+      <div id="tz"><div class="meta">MIXIT KZ · техническое задание · ${escapeHtml(x.product||x.family||"")}</div>${tzMdToHtml(x.text)}</div></body></html>`); d.close();
+    await new Promise(r=> setTimeout(r, 300)); try{ if(d.fonts && d.fonts.ready) await d.fonts.ready; }catch(e){}
+    const el = d.getElementById("tz"); ifr.style.height = (el.scrollHeight + 40) + "px"; await new Promise(r=> setTimeout(r, 100));
+    const canvas = await h2c(el, { scale:2, backgroundColor:"#ffffff", useCORS:true, windowWidth:W, windowHeight:el.scrollHeight + 40, scrollX:0, scrollY:0 });
+    // проверка: в первой части листа должен быть текст
+    const ctx = canvas.getContext("2d"); let ink = 0;
+    for(let y = 10; y < Math.min(canvas.height, 2000) && ink < 50; y += 7){ const row = ctx.getImageData(0, y, canvas.width, 1).data; for(let i = 0; i < row.length; i += 40) if(row[i] < 200 || row[i+1] < 200 || row[i+2] < 200) ink++; }
+    if(ink < 50) throw new Error("PDF получился пустым — обновите страницу (Ctrl+F5) и попробуйте ещё раз");
+    // режем на листы A4 по пустым строкам, чтобы не резать текст пополам
+    const pdf = new JsPDF({unit:"mm", format:"a4", orientation:"portrait"});
+    const mX = 12, mY = 12, cw = 210 - 2*mX, ch = 297 - 2*mY - 4, pxPerMm = canvas.width / cw, pageH = Math.floor(ch * pxPerMm);
+    const blankRow = y=>{ const row = ctx.getImageData(0, y, canvas.width, 1).data; let n = 0; for(let i = 0; i < row.length; i += 8) if(Math.min(row[i], row[i+1], row[i+2]) < 235 && ++n > 10) return false; return true; }; // промежуток между строками (рамки таблицы не мешают)
+    let top = 0, page = 0;
+    while(top < canvas.height - 4){
+      let cut = Math.min(canvas.height, top + pageH);
+      if(cut < canvas.height){ for(let y = cut; y > cut - 260 && y > top + 200; y--){ if(blankRow(y)){ cut = y; break; } } }
+      const part = document.createElement("canvas"); part.width = canvas.width; part.height = cut - top;
+      const pc = part.getContext("2d"); pc.fillStyle = "#fff"; pc.fillRect(0, 0, part.width, part.height); pc.drawImage(canvas, 0, top, canvas.width, cut - top, 0, 0, canvas.width, cut - top);
+      if(page) pdf.addPage(); pdf.addImage(part.toDataURL("image/jpeg", 0.9), "JPEG", mX, mY, cw, (cut - top) / pxPerMm);
+      top = cut; page++;
+    }
+    return pdf.output("blob");
+  } finally { ifr.remove(); }
+}
 async function tzEnsurePdf(id){
   const st = await apiFetch("/api/tz-pdf/" + encodeURIComponent(id)); if(st.has) return true;
-  const [lib, x] = await Promise.all([tzPdfLib(), apiFetch("/api/tz-texts/" + encodeURIComponent(id))]);
-  const html = `<div style="font-family:Arial,sans-serif;font-size:11pt;line-height:1.45;color:#2B2228;width:180mm">
-    <style>h1{font-size:17pt;margin:0 0 6px} h2{font-size:13pt;margin:16px 0 6px;color:#C2306F} h3{font-size:11.5pt;margin:12px 0 4px} p{margin:4px 0}
-    table{border-collapse:collapse;width:100%;table-layout:fixed;margin:6px 0;font-size:9.5pt;page-break-inside:auto} tr{page-break-inside:avoid} th,td{border:1px solid #E7D3DC;padding:4px 6px;vertical-align:top;text-align:left;white-space:normal!important;word-break:break-word;overflow-wrap:anywhere} th:first-child,td:first-child{width:20%} th{background:#FCE4EF} ul{margin:4px 0 4px 18px;padding:0}</style>
-    <div style="color:#8A7B83;font-size:9.5pt;margin-bottom:10px;border-bottom:1px solid #F1E1E8;padding-bottom:8px">MIXIT KZ · техническое задание · ${escapeHtml(x.product||x.family||"")}</div>
-    ${tzMdToHtml(x.text)}</div>`;
-  // 08.12.2026: «пустой белый PDF» — html2canvas снимал со сдвигом, если страница прокручена (окно/модалка). Снимаем с нуля и проверяем, что не пусто.
-  const sx = window.scrollX, sy = window.scrollY; window.scrollTo(0, 0);
-  const opts = { margin:[12,12,14,12], filename:"TZ_MIXIT.pdf", image:{type:"jpeg", quality:0.92},
-    html2canvas:{scale:2, useCORS:true, backgroundColor:"#ffffff", scrollX:0, scrollY:0, windowWidth:1200, windowHeight:1600},
-    jsPDF:{unit:"mm", format:"a4", orientation:"portrait"}, pagebreak:{mode:["css","legacy"], avoid:["tr","h2","h3"]} };
-  let blob;
-  try{
-    const worker = lib().set(opts).from(html);
-    const canvas = await worker.toCanvas().get("canvas");
-    const ctx = canvas.getContext("2d"), W = canvas.width, H = Math.min(canvas.height, 1600); let ink = 0;
-    for(let y = 20; y < H && ink < 50; y += 7){ const row = ctx.getImageData(0, y, W, 1).data; for(let i = 0; i < row.length; i += 40){ if(row[i] < 200 || row[i+1] < 200 || row[i+2] < 200) ink++; } }
-    if(ink < 50) throw new Error("PDF получился пустым — обновите страницу (Ctrl+F5) и попробуйте ещё раз");
-    blob = await worker.toPdf().outputPdf("blob");
-  } finally { window.scrollTo(sx, sy); }
+  const x = await apiFetch("/api/tz-texts/" + encodeURIComponent(id));
+  const blob = await tzBuildPdfBlob(x);
   const r = await fetch("/api/tz-pdf/" + encodeURIComponent(id), {method:"POST", headers:{"Content-Type":"application/pdf", Authorization:"Bearer " + UI.authToken}, body:blob});
   if(!r.ok){ let m = ""; try{ m = (await r.json()).error; }catch(e){} throw new Error(m || "PDF не сохранился"); }
   return true;
