@@ -9,7 +9,7 @@ const { Pool } = require("pg");
 module.exports = function mountTzPdf(app, { getState, requireAuth, tzSig }) {
   const URL = process.env.BB_DB_URL || "";
   const pool = URL ? new Pool({ connectionString: URL, ssl: { rejectUnauthorized: false }, max: 2, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 }) : null;
-  const textHash = (x) => crypto.createHash("sha1").update("v2|" + String((x && x.text) || "") + "|" + String((x && x.product) || "")).digest("hex").slice(0, 16);
+  const textHash = (x) => crypto.createHash("sha1").update("v3|" + String((x && x.text) || "") + "|" + String((x && x.product) || "")).digest("hex").slice(0, 16);
   const tzOf = (id) => (getState().tzTexts || []).find((t) => t.id === String(id || ""));
   const staff = (req) => req.session && ["manager", "marketer"].includes(req.session.role);
 
