@@ -4956,7 +4956,7 @@ function dashMonthPlanHtml(M, mgr){
       ${cell(F.pub, F.n, P.out, `<b>${F.n}</b> / ${P.out} · вышло ${F.pub}`)}
       ${cell(F.blPub, F.bl, P.bl, `<b>${F.bl}</b> / ${P.bl}`)}
       ${cell(F.costPub, F.cost, P.bud, `<b>${mpShort(F.cost)}</b> / ${mpShort(P.bud)} · своб. ${mpShort(Math.max(0, P.bud-F.cost))}`, true)}
-      <td style="white-space:nowrap;font-size:12px;color:#2B3A55">${F.carryN ? `${mpShort(F.carryCost)} <span class="mut">· ${F.carryN} инт.</span>` : `<span class="mut">—</span>`}</td>
+      ${(F.carryParts && F.carryParts.length ? F.carryParts : [{n:F.carryN, cost:F.carryCost}]).map(x=> `<td style="white-space:nowrap;font-size:12px;color:#2B3A55">${x.n ? `${mpShort(x.cost)} <span class="mut">· ${x.n} инт.</span>` : `<span class="mut">—</span>`}</td>`).join("")}
       ${cell(F.contrib, F.contrib, P.bud*2, `<b>${mpShort(F.contrib)}</b> · ROAS ${roas!=null?roas.toFixed(1).replace(".",","):"—"}`)}
       ${MONTH_PLAN_PRODUCTS.map(p=>{ const pl = P.prod[p.k], f = F.prod[p.k]; return cell(f.pub, f.n, pl[0], `${f.n}/${pl[0]}`, true); }).join("")}</tr>`; };
   const open = UI.mpDashOpen !== false;
@@ -4964,9 +4964,9 @@ function dashMonthPlanHtml(M, mgr){
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap"><b>План на ${["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"][Number(M.slice(5))-1]} · ${names.length>1?"команда":escapeHtml(names[0])}</b>
       <span class="mut" style="font-size:11.5px"><a href="#" style="font-weight:700" onclick="UI.mpDashOpen=${open?"false":"true"};render();return false">${open?"свернуть":"развернуть"}</a></span></div>
     ${open ? `<div style="margin-top:6px">${monthPlanPanelHtml(M, names, "")}</div>
-    ${names.length>1 ? `<div class="table-wrap" style="margin-top:10px"><table class="tbl" style="font-size:12.5px"><thead><tr><th>Менеджер</th><th>Видео в графике / план</th><th>Блогеры</th><th>Бюджет месяца / план</th><th title="Заведены в прошлом месяце, выходят в этом: считаются в видео и блогерах, но не в бюджете месяца">Из прошлого бюджета</th><th>Вклад в продажи</th>${MONTH_PLAN_PRODUCTS.map(p=>`<th>${p.t}</th>`).join("")}</tr></thead>
+    ${names.length>1 ? `<div class="table-wrap" style="margin-top:10px"><table class="tbl" style="font-size:12.5px"><thead><tr><th>Менеджер</th><th>Видео в графике / план</th><th>Блогеры</th><th>Бюджет месяца / план</th>${((MONTH_BUDGET_START[M]||{}).carry||[{t:"Из прошлого бюджета", hint:"заведены в прошлом месяце"}]).map(c=> `<th title="${escapeHtml(c.hint||"")} — из прошлого бюджета: в видео и блогерах месяца считаются, в бюджете месяца — нет">${escapeHtml(c.t)}<br><span style="font-weight:500;text-transform:none">из прошл. бюджета</span></th>`).join("")}<th>Вклад в продажи</th>${MONTH_PLAN_PRODUCTS.map(p=>`<th>${p.t}</th>`).join("")}</tr></thead>
       <tbody>${names.map(n=> row(n, [n])).join("")}${row("Итого", names, true)}</tbody></table></div>
-      <div class="mut" style="font-size:11.5px;margin-top:6px">Цель по вкладу: ROAS 2 (вклад = 2 × бюджет), хорошо — ROAS 3. В столбцах товаров — видео в графике / максимум на товар (по 50 тыс. ₸ на видео). Бюджет месяца — интеграции, заведённые с 1-го числа; заведённые раньше, но выходящие в этом месяце, — в столбце «Из прошлого бюджета»: видео и блогеры у них считаются в план месяца, деньги — нет. ROAS — вклад к затратам всех вышедших.</div>` : ""}` : ""}
+      <div class="mut" style="font-size:11.5px;margin-top:6px">Цель по вкладу: ROAS 2 (вклад = 2 × бюджет), хорошо — ROAS 3. В столбцах товаров — видео в графике / максимум на товар (по 50 тыс. ₸ на видео). Бюджет месяца — интеграции, заведённые с ${(MONTH_BUDGET_START[M]||{}).start ? (MONTH_BUDGET_START[M].start.slice(8,10)+"."+MONTH_BUDGET_START[M].start.slice(5,7)) : "1-го числа"}; заведённые раньше, но выходящие в этом месяце, — в столбцах «из прошл. бюджета»: видео и блогеры у них считаются в план месяца, деньги — нет. ROAS — вклад к затратам всех вышедших.</div>` : ""}` : ""}
   </div>`;
 }
 function tplDashCompact(){
@@ -10552,7 +10552,12 @@ function deskGaps(){
 // 08.12.2026 (Нина): бюджет месяца — по дате, когда интеграцию завели (купили). Заведённые в ноябре, но выходящие
 // в декабре, считаются в видео и блогерах декабря, а деньги — из ноябрьского бюджета и в лимит декабря не идут.
 // Тимлид может поправить вручную: поле budgetMonth в карточке интеграции.
-function microDealBudgetMonth(d){ const m = String(d && d.budgetMonth || ""); if(/^\d{4}-\d{2}$/.test(m)) return m; const b = vtBuyDate(d||{}); return b ? b.slice(0,7) : String(microDealDate(d)||"").slice(0,7); }
+// 08.12.2026 (Нина): набор на ноябрь остановили 25.11 — всё заведённое с 26.11 идёт в бюджет декабря.
+// carry — как делить «из прошлого бюджета»: по дате заведения, до until (не включая).
+const MONTH_BUDGET_START = {"2026-12": {start:"2026-11-26", carry:[{until:"2026-11-20", t:"Переносы", hint:"заведены до 20.11, дату сдвинули на декабрь"}, {until:"2026-11-26", t:"Набор 20–25.11", hint:"закупка 20–25.11 (≈10 млн)"}]}};
+function microDealBudgetMonth(d){ const m = String(d && d.budgetMonth || ""); if(/^\d{4}-\d{2}$/.test(m)) return m; const b = vtBuyDate(d||{}); if(!b) return String(microDealDate(d)||"").slice(0,7);
+  const nm = vtShiftMonth(b.slice(0,7), 1), cfg = MONTH_BUDGET_START[nm]; return cfg && b >= cfg.start ? nm : b.slice(0,7); }
+function microDealCarryPart(d, month){ const cfg = MONTH_BUDGET_START[month]; if(!cfg || !cfg.carry) return 0; const b = vtBuyDate(d||{}) || ""; const i = cfg.carry.findIndex(c=> b < c.until); return i < 0 ? cfg.carry.length - 1 : i; }
 function monthPlanFact(month, names){
   const set = new Set(names.map(calNormName));
   const contrib = new Map(); try{ computeMicroInfluencerRomi().forEach(r=> contrib.set(r.deal.id, Number(r.netContribution)||0)); }catch(e){}
@@ -10566,6 +10571,7 @@ function monthPlanFact(month, names){
   return { n: deals.length, pub: pub.length, bl: new Set(deals.map(key).filter(Boolean)).size, blPub: new Set(pub.map(key).filter(Boolean)).size,
     cost: sumC(mine), costPub: sumC(mine.filter(d=> microDealPublished(d))),
     carryN: carry.length, carryCost: sumC(carry), carryMonth: vtShiftMonth(month, -1),
+    carryParts: ((MONTH_BUDGET_START[month]||{}).carry||[]).map((c, i)=>{ const a = carry.filter(d=> microDealCarryPart(d, month)===i); return {t:c.t, hint:c.hint, n:a.length, cost:sumC(a)}; }),
     costAllPub: sumC(pub),
     contrib: pub.reduce((a,d)=> a+(contrib.get(d.id)||0), 0), prod };
 }
@@ -10610,15 +10616,16 @@ function monthPlanPanelHtml(month, names, title){
   const F = monthPlanFact(month, names), td = mpMonthPct(month), roas = F.costAllPub ? F.contrib/F.costAllPub : null;
   const mN = ["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"], mG = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
   const bName = mN[Number(month.slice(5))-1], cName = mG[Number(F.carryMonth.slice(5))-1];
+  const bStart = (MONTH_BUDGET_START[month]||{}).start, bStartTxt = bStart ? bStart.slice(8,10)+"."+bStart.slice(5,7) : "1-го числа";
   const main = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
     ${mpTile("Видео в графике", F.n, "из " + P.out, `вышло ${F.pub} · ${F.n>=P.out?"план набран":"добрать "+(P.out-F.n)}`, F.pub, F.n, P.out, {today:td})}
     ${mpTile("Блогеры", F.bl, "из " + P.bl, `вышли ${F.blPub} · ${F.bl>=P.bl?"план набран":"добрать "+(P.bl-F.bl)}`, F.blPub, F.bl, P.bl, {today:td})}
-    ${mpTile("Бюджет " + bName.slice(0,3) + ".", mpShort(F.cost), "из " + mpShort(P.bud), `свободно ${mpShort(Math.max(0,P.bud-F.cost))}${F.carryN ? ` · ещё ${mpShort(F.carryCost)} из бюджета ${cName}` : ""}`, F.costPub, F.cost, P.bud, {limit:true, title: F.carryN ? `Бюджет ${bName}: интеграции, заведённые с 1-го числа. Ещё ${F.carryN} интеграций на ${mpShort(F.carryCost)} заведены раньше (бюджет ${cName}) — они выходят в этом месяце и считаются в видео и блогерах, но в лимит денег не входят.` : ""})}
+    ${mpTile("Бюджет " + bName.slice(0,3) + ".", mpShort(F.cost), "из " + mpShort(P.bud), `свободно ${mpShort(Math.max(0,P.bud-F.cost))}${F.carryN ? ` · ещё ${mpShort(F.carryCost)} из бюджета ${cName}` : ""}`, F.costPub, F.cost, P.bud, {limit:true, title: F.carryN ? `Бюджет ${bName}: интеграции, заведённые с ${bStartTxt}. Ещё ${F.carryN} интеграций на ${mpShort(F.carryCost)} заведены раньше (бюджет ${cName}) — они выходят в этом месяце и считаются в видео и блогерах, но в лимит денег не входят.` : ""})}
     ${mpTile("Вклад в продажи", mpShort(F.contrib), "цель " + mpShort(P.bud*2), `ROAS ${roas!=null?roas.toFixed(1).replace(".",","):"—"} · цель 2–3`, F.contrib, F.contrib, P.bud*3, {tick:P.bud*2})}</div>`;
   const prods = `<div style="display:grid;grid-template-columns:repeat(${title?3:6},minmax(0,1fr));gap:8px">${MONTH_PLAN_PRODUCTS.map(p=>{ const pl = P.prod[p.k], f = F.prod[p.k];
     return mpTile(p.t, f.n, "из " + pl[0] + " видео", `${mpShort(f.cost)} из ${mpShort(pl[1])}${f.carry ? " · +" + mpShort(f.carry) + " " + cName.slice(0,4) + "." : ""}`, f.pub, f.n, pl[0], {limit:true, small:true}); }).join("")}</div>`;
   const legend = `<span class="mut" style="font-size:11.5px"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#D6337E;vertical-align:-1px"></span> вышло · <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#F3C7D7;vertical-align:-1px"></span> в графике · пунктир — сегодня (${td}% месяца)</span>`;
-  const carryNote = F.carryN ? `<div style="margin-top:8px;padding:7px 10px;border-radius:10px;background:#F4F8FF;border:1px solid #DCE6F7;font-size:12px;color:#2B3A55">↪ <b>${F.carryN}</b> интеграций заведены до 1 ${mG[Number(month.slice(5))-1]} на <b>${mpShort(F.carryCost)}</b> — это бюджет ${cName}. Видео и блогеры у них идут в план ${mG[Number(month.slice(5))-1]}, а деньги — нет: лимит ${mpShort(P.bud)} только на заведённые с 1-го числа.</div>` : "";
+  const carryNote = F.carryN ? `<div style="margin-top:8px;padding:7px 10px;border-radius:10px;background:#F4F8FF;border:1px solid #DCE6F7;font-size:12px;color:#2B3A55">↪ Из бюджета ${cName}: <b>${F.carryN}</b> интеграций на <b>${mpShort(F.carryCost)}</b>${F.carryParts && F.carryParts.length ? " — " + F.carryParts.filter(x=> x.n).map(x=> `${escapeHtml(x.t)} <b>${mpShort(x.cost)}</b> <span class="mut">(${x.n})</span>`).join(" · ") : ""}. Видео и блогеры у них идут в план ${mG[Number(month.slice(5))-1]}, а деньги — нет: лимит ${mpShort(P.bud)} — на заведённые с ${bStartTxt}.</div>` : "";
   const body = `${main}${carryNote}<div style="font-size:12px;font-weight:700;color:#6E6168;margin:12px 0 6px">Товары — максимум видео и денег на товар</div>${prods}`;
   if(!title) return `<div style="margin-bottom:6px">${legend}</div>${body}`;
   const open = UI.mpOpen !== false;
