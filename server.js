@@ -1027,6 +1027,7 @@ app.get("/api/state", requireAuth, (req,res)=>{
 app.get("/api/health", (req,res)=> res.json({ok:true, orders: state.orders.length, time:new Date().toISOString()}));
 
 // ---------- авторизация (менеджер/логист, маркетолог) ----------
+const DUAL_ROLE_NAMES = new Set(["Ольга"]);
 app.post("/api/auth/login", (req,res)=>{
   const {role, login, password} = req.body || {};
   const actor = normName(req.body && req.body.actor);
@@ -1045,6 +1046,11 @@ app.post("/api/auth/login", (req,res)=>{
   const acc = ACCOUNTS && login && password ? ACCOUNTS.verify(login, password) : null;
   if(acc){
     loginFails.delete(ip);
+    // 09.12.2026 (Нина): у Ольги один личный логин на обе роли — в окне «Менеджер / логист» входит логистом.
+    if(role === "manager" && DUAL_ROLE_NAMES.has(acc.name)){
+      const token = signSession({role:"manager", name: acc.name, canExport: EXPORT_NAMES.has(acc.name), lvl: acc.lvl, team: accountsMod.teamOf(acc.name)});
+      return res.json({ok:true, token, role:"manager", name: acc.name, canExport: EXPORT_NAMES.has(acc.name)});
+    }
     const token = signSession({role:"marketer", name: acc.name, canExport: EXPORT_NAMES.has(acc.name), lvl: acc.lvl, team: accountsMod.teamOf(acc.name)});
     return res.json({ok:true, token, role:"marketer", name: acc.name, canExport: EXPORT_NAMES.has(acc.name)});
   }
@@ -1052,8 +1058,7 @@ app.post("/api/auth/login", (req,res)=>{
   // как было до личных учёток. Ограничение «входи по своему логину» оставлено только для маркетолога.
   const personalNames = new Set(PERSONAL_USERS.filter(u=>u.login && u.password).map(u=>u.name));
   if(role !== "manager"){
-    if(ACCOUNTS && actor && ACCOUNTS.hasPassword(actor)) return res.status(403).json({error: actor + " входит по своему логину и паролю, не через общий"});
-    if(personalNames.has(actor)) return res.status(403).json({error: actor + " входит по своему логину и паролю, не через общий"});
+    if((ACCOUNTS && actor && ACCOUNTS.hasPassword(actor)) || personalNames.has(actor)){ loginFailed(ip); return res.status(403).json({error: "Неверный логин или пароль. Забыли — попросите Нину сбросить пароль в «Учётках»"}); }
   }
   // Логин маркетолога "только просмотр" (см. MARKETER_VIEWERS) — отдельные учётки, которые
   // проверяем ДО основного логина/пароля роли, чтобы не требовать заодно настройки основного.
