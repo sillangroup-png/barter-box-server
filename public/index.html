@@ -3656,7 +3656,7 @@ const STAFF_GROUPS = [["Менеджеры",["Камила","Зарина","Ма
       const login = document.getElementById("staff-login-input").value.trim();
       const password = document.getElementById("staff-password-input").value;
       if(!login || !password){ toast("Введите логин и пароль", true); return; }
-      const actor = document.getElementById("staff-actor-input").value.trim();
+      const actor = role==="marketer" ? "" : document.getElementById("staff-actor-input").value.trim();
       const btn = document.getElementById("staff-login-btn");
       try{
         const data = await withBusy(btn, ()=> Api.login(role, login, password, actor));
