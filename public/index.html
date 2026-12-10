@@ -11648,8 +11648,8 @@ function tplContracts(){
         <label style="display:flex;gap:6px;align-items:center;font-weight:700;font-size:13px"><input type="checkbox" id="ct-ig" ${f.useIg?"checked":""}> Instagram</label>${inp("ct-ig-url", f.ig, "ссылка на Instagram")}
         <label style="display:flex;gap:6px;align-items:center;font-weight:700;font-size:13px"><input type="checkbox" id="ct-tt" ${f.useTt?"checked":""}> TikTok</label>${inp("ct-tt-url", f.tt, "ссылка на TikTok")}
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px;margin-top:10px">
-        ${fl("Видео", inp("ct-videos", f.videos, "0", "number"))}${fl("Сторис (блоков)", inp("ct-stories", f.stories, "0", "number"))}${fl("Сумма, ₸", inp("ct-amount", f.amount, "150000", "number"))}${fl("Дата", inp("ct-date", f.date, "", "date"))}
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1.2fr;gap:10px;margin-top:10px">
+        ${fl("Видео", inp("ct-videos", f.videos, "0", "number"))}${fl("Сторис (блоков)", inp("ct-stories", f.stories, "0", "number"))}${fl("Сумма, ₸", inp("ct-amount", f.amount, "150000", "number"))}${fl("Дата", inp("ct-date", f.date, "", "date"))}${fl("№ договора", inp("ct-number", f.number||"", "авто, напр. 01.10-12-2026"))}
       </div>
       <div class="mut" style="font-size:12px;margin-top:6px">${escapeHtml(fmtHint)}</div>
       <div class="modal-actions" style="margin-top:12px"><button class="btn" id="ct-reset">Очистить</button><button class="btn btn-primary" id="ct-save">Сохранить договор</button></div>
@@ -11674,7 +11674,7 @@ function wireContracts(){
   const $ = id=> document.getElementById(id), f = CT.f;
   const keep = ()=>{ f.src = $("ct-src").value; MICRO_IP_FIELDS.forEach(([k])=>{ const el = $("ct-r-"+k); if(el) f.req[k] = el.value.trim(); });
     f.useIg = $("ct-ig").checked; f.useTt = $("ct-tt").checked; f.ig = $("ct-ig-url").value.trim(); f.tt = $("ct-tt-url").value.trim();
-    f.videos = Math.max(0, parseInt($("ct-videos").value,10)||0); f.stories = Math.max(0, parseInt($("ct-stories").value,10)||0); f.amount = $("ct-amount").value; f.date = $("ct-date").value || todayStr(); f.dealId = $("ct-deal").value; };
+    f.videos = Math.max(0, parseInt($("ct-videos").value,10)||0); f.stories = Math.max(0, parseInt($("ct-stories").value,10)||0); f.amount = $("ct-amount").value; f.date = $("ct-date").value || todayStr(); f.number = $("ct-number").value.trim(); f.dealId = $("ct-deal").value; };
   const rr = ()=>{ keep(); render(); };
   const parse = ()=>{ keep(); const o = microParseRequisites(f.src); Object.assign(f.req, o); render(); const m = $("ct-parse-msg"); if(m){ const miss = MICRO_IP_FIELDS.filter(([k])=> ["name","iin","head","address","iban","bank","bik","kbe"].includes(k) && !String(f.req[k]||"").trim()).map(([,l])=>l); m.textContent = Object.keys(o).length ? ("Нашла: "+Object.keys(o).length+(miss.length?" · проверьте: "+miss.join(", "):" · всё на месте")) : "Не нашла реквизитов в тексте"; m.style.color = miss.length ? "var(--bad)" : "var(--ok,#1f8a4c)"; } };
   $("ct-parse").onclick = parse; $("ct-src").addEventListener("paste", ()=> setTimeout(parse, 50));
@@ -11686,7 +11686,7 @@ function wireContracts(){
   $("ct-deal").onchange = rr; ["ct-ig","ct-tt"].forEach(id=> $(id).onchange = rr); ["ct-videos","ct-stories"].forEach(id=> $(id).onchange = rr);
   $("ct-reset").onclick = ()=>{ CT.f = ctBlank(); CT.last = null; render(); };
   $("ct-save").onclick = async (e)=>{ keep();
-    try{ const c = await withBusy(e.target, ()=> apiFetch("/api/contracts/new", {method:"POST", headers:jsonHeaders, body:JSON.stringify({blogger:f.nick, dealId:f.dealId||null, requisites:f.req, useIg:f.useIg, useTt:f.useTt, instagram:f.ig, tiktok:f.tt, videos:f.videos, stories:f.stories, amount:f.amount, date:f.date, source:f.src})}));
+    try{ const c = await withBusy(e.target, ()=> apiFetch("/api/contracts/new", {method:"POST", headers:jsonHeaders, body:JSON.stringify({blogger:f.nick, dealId:f.dealId||null, requisites:f.req, useIg:f.useIg, useTt:f.useTt, instagram:f.ig, tiktok:f.tt, videos:f.videos, stories:f.stories, amount:f.amount, date:f.date, number:f.number||"", source:f.src})}));
       CT.last = c; CT.f = ctBlank(); toast("Договор № "+c.number+" сохранён"); await ctLoad(); crmDownload("/api/contracts/"+c.id+"/pdf", "Договор "+c.number+".pdf"); }catch(err){ toast(err.message, true); } };
   document.querySelectorAll(".ct-dl").forEach(b=> b.onclick = async ()=>{ const c = (CT.list||[]).find(x=> x.id===+b.dataset.id) || CT.last; b.disabled = true; try{ await crmDownload("/api/contracts/"+b.dataset.id+"/pdf", "Договор "+((c&&c.number)||"")+".pdf"); } finally { b.disabled = false; } });
   document.querySelectorAll(".ct-send").forEach(b=> b.onclick = async ()=>{ const c = (CT.list||[]).find(x=> x.id===+b.dataset.id) || CT.last; if(!c) return;
