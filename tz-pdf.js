@@ -10,6 +10,7 @@ module.exports = function mountTzPdf(app, { getState, requireAuth, tzSig }) {
   const URL = process.env.BB_DB_URL || "";
   const pool = URL ? new Pool({ connectionString: URL, ssl: { rejectUnauthorized: false }, max: 2, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 }) : null;
   const textHash = (x) => crypto.createHash("sha1").update("v4|" + String((x && x.text) || "") + "|" + String((x && x.product) || "")).digest("hex").slice(0, 16);
+  const MIN_PDF = 90000; // настоящий ТЗ-PDF (картинки листов) — от ~250 КБ; пустой лист — ~35 КБ
   const tzOf = (id) => (getState().tzTexts || []).find((t) => t.id === String(id || ""));
   const staff = (req) => req.session && ["manager", "marketer"].includes(req.session.role);
 
@@ -17,7 +18,8 @@ module.exports = function mountTzPdf(app, { getState, requireAuth, tzSig }) {
     const x = tzOf(id); if (!x || !pool) return null;
     const r = await pool.query("select hash, size from bb.tz_pdfs where id=$1", [x.id]);
     const h = textHash(x);
-    return { x, hash: h, has: !!(r.rows[0] && r.rows[0].hash === h), size: r.rows[0] ? r.rows[0].size : 0 };
+    // 10.12.2026: PDF меньше MIN_PDF — пустой лист (собран старой версией страницы) — считаем, что его нет, соберётся заново
+    return { x, hash: h, has: !!(r.rows[0] && r.rows[0].hash === h && r.rows[0].size >= MIN_PDF), size: r.rows[0] ? r.rows[0].size : 0 };
   }
   // ссылка на файл для WhatsApp; null — PDF ещё не собран под текущий текст
   async function pdfUrl(base, id) {
@@ -36,6 +38,7 @@ module.exports = function mountTzPdf(app, { getState, requireAuth, tzSig }) {
     try {
       const c = await current(req.params.id); if (!c) return res.status(404).json({ error: "ТЗ не найдено" });
       const buf = req.body; if (!Buffer.isBuffer(buf) || buf.length < 500 || buf.slice(0, 5).toString("latin1") !== "%PDF-") return res.status(400).json({ error: "Это не PDF" });
+      if (buf.length < MIN_PDF) return res.status(400).json({ error: "PDF получился пустым — обновите страницу (Ctrl+F5) и отправьте ещё раз" });
       await pool.query(`insert into bb.tz_pdfs(id,hash,pdf,size,made_by,made_at) values ($1,$2,$3,$4,$5,now())
         on conflict (id) do update set hash=excluded.hash, pdf=excluded.pdf, size=excluded.size, made_by=excluded.made_by, made_at=now()`, [c.x.id, c.hash, buf, buf.length, req.session.name || ""]);
       res.json({ ok: true, hash: c.hash, size: buf.length });
