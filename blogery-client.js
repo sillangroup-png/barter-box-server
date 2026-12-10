@@ -77,8 +77,8 @@ function createClient({getState,persist,fetchImpl=fetch,env=process.env}){
    const row=store().find(r=>String(r.integrationId)===iid&&r.status!=='cancelled');
    if(row){(row.removedVersionIds||(row.removedVersionIds=[])).push(vid);if(row.approvedVersionId===vid)Object.assign(row,{status:'received',approvedVersionId:null,readyNextAt:0});}
    let actor=req.session.name||'общий вход';try{actor=req.session.name||decodeURIComponent(req.headers['x-actor']||'')||actor}catch{}
-   const reason=String(req.body?.reason||'').trim().slice(0,1000);const at=new Date().toISOString();
-   const rj={at,by:actor,reason,title:v.title||'ТЗ',versionId:vid,integrationId:iid,nick:String(deal.instagramAccount||deal.blogerName||deal.blogerLogin||'').replace(/^https?:\/\/(www\.)?instagram\.com\//,'').replace(/[/?].*$/,'').replace(/^@/,''),manager:deal.responsible||'',product:deal.product||'',pdf:(v.files&&v.files.pdf)||''};
+   const reason=String(req.body?.reason||'').trim().slice(0,1000);const at=new Date().toISOString();const rf=rejFile(req.body);
+   const rj={at,by:actor,reason,title:v.title||'ТЗ',versionId:vid,integrationId:iid,nick:String(deal.instagramAccount||deal.blogerName||deal.blogerLogin||'').replace(/^https?:\/\/(www\.)?instagram\.com\//,'').replace(/[/?].*$/,'').replace(/^@/,''),manager:deal.responsible||'',product:deal.product||'',pdf:(v.files&&v.files.pdf)||'',...rf};
    if(reason){(deal.flowBriefRejections||(deal.flowBriefRejections=[])).push(rj);if(deal.flowBriefRejections.length>20)deal.flowBriefRejections.splice(0,deal.flowBriefRejections.length-20);addRej(rj);}
    const af=getState().automationFlow;(af.events||(af.events=[])).push({id:crypto.randomUUID(),at,actor,action:'brief.removed',entityId:deal.id,versionId:vid,title:v.title,reason});
    persist();res.json({ok:true,approved:deal.flowBriefHistory,approvedId:deal.flowBriefApprovedVersionId||''});}catch(e){res.status(400).json({error:e.message})}});
@@ -99,6 +99,8 @@ function createClient({getState,persist,fetchImpl=fetch,env=process.env}){
   const uApprover=a=>{a=String(a||'').toLowerCase();return ULEAD.includes(a)?'Сауле':briefLeadOf(UA[a]||a);};
   // 08.12.2026 (Нина): причина отклонения ТЗ — в истории интеграции и общем списке «Отклонено»
   const rejList=()=>{const af=getState().automationFlow;return af.briefRejections||(af.briefRejections=[]);};
+  // 10.12.2026: приложенный к отклонению PDF (id из /api/brief-rej-file)
+  function rejFile(b){const id=String(b?.fileId||'');return /^rej-[0-9a-f-]{36}$/.test(id)?{fileId:id,fileName:String(b?.fileName||'ТЗ.pdf').slice(0,120)}:{};}
   const addRej=r=>{const l=rejList();l.push(r);if(l.length>500)l.splice(0,l.length-500);};
   app.get('/api/automation/brief-rejections',requireAuth,staff,(req,res)=>{res.json({items:rejList().slice(-300).reverse()});});
   const uDec=()=>{const af=getState().automationFlow;return af.unlinkedDecisions||(af.unlinkedDecisions={});};
@@ -111,7 +113,7 @@ function createClient({getState,persist,fetchImpl=fetch,env=process.env}){
    const ap=uApprover(u.author);if(!['Нина','Сауле'].includes(actor)&&actor!==ap)return res.status(403).json({error:'Утверждает '+ap});
    const reason=d==='reject'?String(req.body?.reason||'').trim().slice(0,1000):'';
    const rec={status:d==='approve'?'approved':'rejected',by:actor,at:new Date().toISOString(),...(reason?{reason}:{})};uDec()[briefId]=rec;
-   if(d==='reject')addRej({at:rec.at,by:actor,reason,title:u.hook?('«'+String(u.hook).slice(0,80)+'»'):'ТЗ без интеграции',briefId,nick:String(u.handle||'').replace(/^@/,''),manager:(UA[String(u.author||'').toLowerCase()]||String(u.author||'')),product:u.product||''});
+   if(d==='reject')addRej({...rejFile(req.body),at:rec.at,by:actor,reason,title:u.hook?('«'+String(u.hook).slice(0,80)+'»'):'ТЗ без интеграции',briefId,nick:String(u.handle||'').replace(/^@/,''),manager:(UA[String(u.author||'').toLowerCase()]||String(u.author||'')),product:u.product||''});
    const af=getState().automationFlow;(af.events||(af.events=[])).push({id:crypto.randomUUID(),at:rec.at,actor,action:'brief.unlinked.'+rec.status,briefId,handle:u.handle,...(reason?{reason}:{})});
    persist();res.json({ok:true,decision:rec});}catch(e){res.status(400).json({error:e.message})}});
   app.post('/api/automation/brief-attach',requireAuth,staff,async(req,res)=>{try{

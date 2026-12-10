@@ -44,6 +44,26 @@ module.exports = function mountTzPdf(app, { getState, requireAuth, tzSig }) {
       res.json({ ok: true, hash: c.hash, size: buf.length });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
+  // 10.12.2026 (Нина): при отклонении ТЗ можно приложить PDF с правильным ТЗ. Храним в той же таблице, id = rej-<uuid>.
+  app.post("/api/brief-rej-file", requireAuth, express.raw({ type: ["application/pdf", "application/octet-stream"], limit: "15mb" }), async (req, res) => {
+    if (!staff(req)) return res.status(403).json({ error: "Нет доступа" });
+    if (!pool) return res.status(503).json({ error: "База файлов не настроена" });
+    try {
+      const buf = req.body; if (!Buffer.isBuffer(buf) || buf.length < 200 || buf.slice(0, 5).toString("latin1") !== "%PDF-") return res.status(400).json({ error: "Прикрепите PDF-файл" });
+      const id = "rej-" + crypto.randomUUID();
+      await pool.query("insert into bb.tz_pdfs(id,hash,pdf,size,made_by,made_at) values ($1,'rej',$2,$3,$4,now())", [id, buf, buf.length, req.session.name || ""]);
+      res.json({ ok: true, id, size: buf.length });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  app.get("/api/brief-rej-file/:id", requireAuth, async (req, res) => {
+    if (!staff(req)) return res.status(403).json({ error: "Нет доступа" });
+    if (!/^rej-[0-9a-f-]{36}$/.test(req.params.id) || !pool) return res.status(404).json({ error: "Файл не найден" });
+    try {
+      const r = await pool.query("select pdf from bb.tz_pdfs where id=$1", [req.params.id]);
+      if (!r.rows[0]) return res.status(404).json({ error: "Файл не найден" });
+      res.set("Content-Type", "application/pdf"); res.set("Content-Disposition", 'attachment; filename="TZ.pdf"'); res.set("Cache-Control", "no-store"); res.send(r.rows[0].pdf);
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
   app.get("/tz-pdf/:id/:name", async (req, res) => {
     try {
       const x = tzOf(req.params.id);
