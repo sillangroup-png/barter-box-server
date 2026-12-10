@@ -54,11 +54,17 @@ function mount(app, { getState, requireAuth, persist }) {
     const st = getState(); const all = list(); let n = 0;
     for (const r of all) {
       if (!ids.includes(r.id)) continue;
-      r.status = status; r.history = (r.history || []).concat({ at: new Date().toISOString(), by: req.session.name, status }); n++;
-      if (status === 'sent') r.sentAt = new Date().toISOString();
+      const was = r.status; if (was === status) continue;
+      r.status = status; r.history = (r.history || []).concat({ at: new Date().toISOString(), by: req.session.name, status, from: was }); n++;
       const deal = (st.microInfluencerDeals || []).find((d) => d.id === r.dealId);
+      // 10.12.2026 (Нина): статус можно вернуть назад — откатываем то, что ставили в интеграцию
+      if (was === 'delivered') { delete r.deliveredAt;
+        if (deal && deal.productStatus === 'товар доставлен' && r.prevProductStatus !== undefined) { deal.productStatus = r.prevProductStatus; deal.productDeliveredAt = r.prevProductDeliveredAt || ''; } }
+      if (was === 'failed' && deal && deal.problemReason === 'Товар не доставлен — проверьте адрес') deal.problemReason = '';
+      if (status === 'new') delete r.sentAt;
+      if (status === 'sent') r.sentAt = new Date().toISOString();
       if (status === 'delivered') { r.deliveredAt = new Date().toISOString();
-        if (deal) { deal.productStatus = 'товар доставлен'; deal.productDeliveredAt = today(); } }
+        if (deal) { r.prevProductStatus = deal.productStatus || ''; r.prevProductDeliveredAt = deal.productDeliveredAt || ''; deal.productStatus = 'товар доставлен'; deal.productDeliveredAt = today(); } }
       if (status === 'failed' && deal) deal.problemReason = 'Товар не доставлен — проверьте адрес';
     }
     persist(); return n;
