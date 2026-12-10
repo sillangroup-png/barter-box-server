@@ -142,6 +142,8 @@ function mount(app, { getState, requireAuth, persist }) {
     const aoa = logist ? [['№', 'Блогер', 'Телефон', 'Город', 'Адрес', 'Что отправляем', 'Комментарий'], ...rows.map((r, i) => [i + 1, r.blogger, r.phone, r.city, r.address, what(r), r.note || ''])]
       : [['Дата', 'Менеджер', 'Блогер', 'Телефон', 'Город', 'Адрес', 'Что отправляем', 'Себестоимость ₸', 'Доставка ₸', 'Статус'], ...rows.map((r) => [String(r.createdAt).slice(0, 10), r.manager, r.blogger, r.phone, r.city, r.address, what(r), r.productCost, r.deliveryCost, STATUS[r.status]])];
     if (logist) setStatus(req, rows.filter((r) => r.status === 'new').map((r) => r.id), 'sent');
+    // 10.12.2026 (Нина): PDF вместо Excel — таблицу отдаём странице, PDF собирается в браузере
+    if (req.query.format === 'json') return res.json({ title: logist ? 'Для логиста' : 'Заявки на доставку', rows: aoa });
     const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = aoa[0].map(() => ({ wch: 22 })); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Доставки');
     const fn = logist ? 'для_логиста.xlsx' : 'заявки_на_доставку.xlsx';
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fn)}`);
