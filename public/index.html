@@ -11072,6 +11072,29 @@ function tzPdfLibs(){ if(window.__tzLibsP) return window.__tzLibsP;
   window.__tzLibsP = Promise.all([ window.html2canvas ? 0 : load("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"), (window.jspdf && window.jspdf.jsPDF) ? 0 : load("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js") ])
     .then(()=> ({ h2c: window.html2canvas, JsPDF: window.jspdf.jsPDF })).catch(e=>{ window.__tzLibsP = null; throw e; });
   return window.__tzLibsP; }
+// 10.12.2026 (Нина): доставки — PDF-таблица (альбомный A4), по 12 строк на лист
+async function dlvPdf(url, fname){
+  const data = await apiFetch(url); const rows = (data && data.rows) || []; if(rows.length < 2) throw new Error("Нет заявок для выгрузки");
+  const { h2c, JsPDF } = await tzPdfLibs();
+  const head = rows[0], body = rows.slice(1), PER = 12, pages = [];
+  for(let i=0;i<body.length;i+=PER) pages.push(body.slice(i, i+PER));
+  const fr = document.createElement("iframe"); fr.style.cssText = "position:fixed;left:-20000px;top:0;width:1140px;height:800px;border:0;visibility:hidden"; document.body.appendChild(fr);
+  try{
+    const pdf = new JsPDF({orientation:"landscape", unit:"mm", format:"a4"}); const PW = 297, PH = 210, M = 8;
+    const today = new Date().toLocaleDateString("ru-RU");
+    for(let p=0;p<pages.length;p++){
+      const doc = fr.contentDocument; doc.open();
+      doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:14px;font:14px/1.35 Arial,Helvetica,sans-serif;color:#111;background:#fff;width:1100px}h2{margin:0 0 4px;font-size:18px}.m{color:#666;font-size:12px;margin-bottom:10px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px 7px;vertical-align:top;text-align:left;overflow-wrap:break-word}td:first-child,td:nth-child(2),td:nth-child(3),td:nth-child(4){white-space:nowrap}th{background:#F3E6EC;font-size:12px}tr:nth-child(even) td{background:#FAFAFA}</style></head><body>
+        <h2>${escapeHtml(data.title||"Доставки")}</h2><div class="m">${today} · заявок: ${body.length}${pages.length>1?` · лист ${p+1} из ${pages.length}`:""}</div>
+        <table><thead><tr>${head.map(h=>`<th>${escapeHtml(String(h))}</th>`).join("")}</tr></thead><tbody>${pages[p].map(r=>`<tr>${r.map(c=>`<td>${escapeHtml(c==null?"":String(c))}</td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`);
+      doc.close(); await new Promise(r=> setTimeout(r, 60));
+      const el = doc.body; const cv = await h2c(el, {scale:2, backgroundColor:"#ffffff", width:el.scrollWidth, height:el.scrollHeight, windowWidth:1140});
+      const w = PW - 2*M, h = cv.height * w / cv.width, k = h > PH - 2*M ? (PH - 2*M) / h : 1;
+      if(p) pdf.addPage(); pdf.addImage(cv.toDataURL("image/jpeg", 0.9), "JPEG", M, M, w*k, h*k);
+    }
+    pdf.save(fname + ".pdf");
+  } finally { fr.remove(); }
+}
 // 08.12.2026: PDF собираем в отдельном невидимом iframe — на него не влияют прокрутка, ширина окна и стили сайта (раньше был пустой/обрезанный PDF)
 async function tzBuildPdfBlob(x){
   const { h2c, JsPDF } = await tzPdfLibs();
@@ -11408,7 +11431,7 @@ function tplDeliveryReq(){
   return `
   <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:12px">
     <div><h1 style="margin:0;font-size:22px;font-weight:800">${lead?"Заявки на доставку":"Мои заявки на доставку"}</h1><div class="mut" style="margin-top:3px">${lead?"подают менеджеры — здесь, из «Блогеров» (📦) или с рабочего стола · видят Сая и Нина":"кнопка «+ Заявка на доставку» или 📦 в «Блогерах» · статус меняют Сая и Нина"}</div></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" id="dlv-new">+ Заявка на доставку</button>${lead ? `<div style="display:flex;gap:8px"><button class="btn" id="dlv-import">Импорт списка (Excel)</button><input type="file" id="dlv-import-file" accept=".xlsx,.xls,.csv" style="display:none"><button class="btn" id="dlv-excel">Excel по фильтру</button></div>` : ""}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" id="dlv-new">+ Заявка на доставку</button>${lead ? `<div style="display:flex;gap:8px"><button class="btn" id="dlv-import">Импорт списка (Excel)</button><input type="file" id="dlv-import-file" accept=".xlsx,.xls,.csv" style="display:none"><button class="btn" id="dlv-pdf">PDF по фильтру</button><button class="btn btn-ghost" id="dlv-excel">Excel</button></div>` : ""}</div>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
     <input class="pv-inp" id="dlv-q" type="search" placeholder="Поиск блогера: ник, имя, телефон, адрес" value="${escapeHtml(DLV.q||"")}" style="min-width:260px">${dlvQ() ? `<span class="mut" style="font-size:12px">найдено ${items.length} · по всем статусам</span>` : ""}
@@ -11417,7 +11440,7 @@ function tplDeliveryReq(){
     ${lead ? `<select class="pv-inp" id="dlv-mgr"><option value="">Все менеджеры</option>${mgrs.map(c=>`<option ${DLV.mgr===c?"selected":""}>${escapeHtml(c)}</option>`).join("")}</select>` : ""}
   </div>
   ${lead && sel.length ? `<div style="background:#FCE4EF;border-radius:12px;padding:10px 14px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Выбрано: ${sel.length}</b><span class="mut" style="font-size:12px">${[...new Set(sel.map(r=>r.city).filter(Boolean))].join(", ")}</span>
-    <button class="btn btn-sm btn-primary" id="dlv-logist">Скачать файл для логиста → «Подано логисту»</button><button class="btn btn-sm dlv-bulk" data-st="delivered">Доставлено</button><button class="btn btn-sm dlv-bulk" data-st="failed">Не доставлено</button><button class="btn btn-sm dlv-bulk" data-st="sent">↩ Подано логисту</button><button class="btn btn-sm dlv-bulk" data-st="new">↩ Новая</button><button class="btn btn-sm" id="dlv-clear">Снять</button></div>` : ""}
+    <button class="btn btn-sm btn-primary" id="dlv-logist-pdf">PDF для логиста → «Подано логисту»</button><button class="btn btn-sm" id="dlv-logist">Excel для логиста</button><button class="btn btn-sm dlv-bulk" data-st="delivered">Доставлено</button><button class="btn btn-sm dlv-bulk" data-st="failed">Не доставлено</button><button class="btn btn-sm dlv-bulk" data-st="sent">↩ Подано логисту</button><button class="btn btn-sm dlv-bulk" data-st="new">↩ Новая</button><button class="btn btn-sm" id="dlv-clear">Снять</button></div>` : ""}
   <div class="table-wrap" style="${MYDLV.loading?"opacity:.55":""}"><table class="dlv-tbl">
     <thead><tr>${lead?`<th style="width:28px"><input type="checkbox" id="dlv-all" ${items.length && items.every(r=>DLV.sel.has(r.id))?"checked":""}></th>`:""}<th>Дата</th><th>Менеджер</th><th>Блогер</th><th>Город</th><th>Адрес</th><th>Что отправляем</th><th style="text-align:right">Себестоимость<br>в расходы</th><th style="text-align:right">Доставка</th><th>Статус</th><th></th></tr></thead>
     <tbody>${items.length ? items.map(r=>`<tr>
@@ -11454,6 +11477,8 @@ function wireDeliveryReq(){
     document.getElementById("dlv-rm-ok").onclick = async (e)=>{ try{ await withBusy(e.target, ()=> apiFetch("/api/delivery-requests/"+r.id, {method:"DELETE"})); closeModal(); toast("Заявка удалена"); DLV.sel.delete(r.id); myDlvLoad(); }catch(err){ toast(err.message, true); } }; });
   document.querySelectorAll(".dlv-del").forEach(b=> b.onclick = async ()=>{ try{ await withBusy(b, ()=> apiFetch("/api/delivery-requests/"+b.dataset.id, {method:"DELETE"})); toast("Заявка отменена"); myDlvLoad(); }catch(e){ toast(e.message, true); } });
   const lg = document.getElementById("dlv-logist"); if(lg) lg.onclick = async ()=>{ await crmDownload("/api/delivery-requests/export?logist=1&ids="+[...DLV.sel].join(","), "для_логиста.xlsx"); DLV.sel.clear(); setTimeout(myDlvLoad, 800); };
+  const lgp = document.getElementById("dlv-logist-pdf"); if(lgp) lgp.onclick = ()=> withBusy(lgp, async ()=>{ try{ await dlvPdf("/api/delivery-requests/export?format=json&logist=1&ids="+[...DLV.sel].join(","), "для_логиста"); DLV.sel.clear(); setTimeout(myDlvLoad, 800); }catch(e){ toast(e.message, true); } });
+  const pdfb = document.getElementById("dlv-pdf"); if(pdfb) pdfb.onclick = ()=> withBusy(pdfb, async ()=>{ try{ await dlvPdf("/api/delivery-requests/export?format=json&ids="+vis().map(r=>r.id).join(","), "заявки_на_доставку"); }catch(e){ toast(e.message, true); } });
   const ex = document.getElementById("dlv-excel"); if(ex) ex.onclick = ()=> crmDownload("/api/delivery-requests/export?ids="+vis().map(r=>r.id).join(","), "заявки_на_доставку.xlsx");
   const ib = document.getElementById("dlv-import"), fi = document.getElementById("dlv-import-file");
   if(ib && fi){ ib.onclick = ()=> fi.click(); fi.onchange = async ()=>{ const f = fi.files[0]; if(!f) return; const fd = new FormData(); fd.append("file", f); fd.append("status", "sent");
