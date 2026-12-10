@@ -9395,7 +9395,7 @@ function modalMicroDeal(existing, prefill){
   };
   // 08.12.2026: отклонённые ТЗ с причиной — видно в карточке интеграции
   if(isEdit && (existing.flowBriefRejections||[]).length){ const box=document.createElement('div'); box.className='login-hint'; box.style.cssText='text-align:left;background:#FDECEC;border:1px solid #F5C2C2;color:#7A1F1F';
-    box.innerHTML='<b>Отклонённые ТЗ:</b><br>'+existing.flowBriefRejections.slice(-5).reverse().map(r=>'• '+escapeHtml(r.title||'ТЗ')+' — <b>'+escapeHtml(r.reason||'')+'</b> <span style="opacity:.7">('+escapeHtml(r.by||'')+', '+new Date(r.at).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})+')</span>').join('<br>');
+    box.innerHTML='<b>Отклонённые ТЗ:</b><br>'+existing.flowBriefRejections.slice(-5).reverse().map(r=>'• '+escapeHtml(r.title||'ТЗ')+' — <b>'+escapeHtml(r.reason||'')+'</b> <span style="opacity:.7">('+escapeHtml(r.by||'')+', '+new Date(r.at).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})+')</span> '+tzbRejFileBtn(r)).join('<br>');
     const sv=document.getElementById('mm-save'); if(sv) sv.parentElement.before(box); }
   if(isEdit){showBriefs(existing.flowBriefHistory||[],existing.flowBriefApprovedVersionId);
     apiFetch('/api/automation/brief-request/'+existing.id).then(r=>{const v=(r&&r.approved)||[];if(v.length&&v.length!==(existing.flowBriefHistory||[]).length){existing.flowBriefHistory=v;showBriefs(v,v[v.length-1].versionId);}}).catch(()=>{});}
@@ -10919,11 +10919,21 @@ const tzbNeedsLead = v=> /^(на проверке|Claude)/i.test(String(v&&v.app
 // 08.12.2026 (Нина): отклонить ТЗ — с причиной; причина видна в «Отклонено» и в истории
 function tzbAskReason(title){ return new Promise(res=>{ openModal(`<h3 style="margin:0 0 6px">Отклонить ТЗ</h3><div class="mut" style="margin-bottom:8px">${escapeHtml(title||"")}</div>
   <div class="field"><label>Почему отклонено? <b style="color:#D6337E">*</b></label><textarea id="tzr-reason" rows="4" placeholder="Например: хук слабый, нет демонстрации текстуры, не тот товар…" style="width:100%"></textarea></div>
-  <div class="mut" style="font-size:12px">Комментарий увидит менеджер — в «Базе ТЗ» (раздел «Отклонено») и в истории.</div>
+  <div class="field" style="margin-top:8px"><label>Правильное ТЗ файлом (PDF, необязательно)</label><input type="file" id="tzr-file" accept="application/pdf,.pdf"></div>
+  <div class="mut" style="font-size:12px">Комментарий и файл увидит менеджер — в «Базе ТЗ» (раздел «Отклонено») и в истории интеграции.</div>
   <div class="modal-actions"><button class="btn btn-ghost" id="tzr-no">Отмена</button><button class="btn btn-primary" id="tzr-ok" style="background:var(--bad)">Отклонить</button></div>`);
   const t = document.getElementById("tzr-reason"); t.focus();
   document.getElementById("tzr-no").onclick = ()=>{ closeModal(); res(null); };
-  document.getElementById("tzr-ok").onclick = ()=>{ const v = t.value.trim(); if(v.length < 3){ toast("Напишите, почему отклонено", true); t.focus(); return; } closeModal(); res(v); }; }); }
+  document.getElementById("tzr-ok").onclick = async (e)=>{ const v = t.value.trim(); if(v.length < 3){ toast("Напишите, почему отклонено", true); t.focus(); return; }
+    const f = (document.getElementById("tzr-file").files||[])[0]; let file = null;
+    if(f){ if(!/\.pdf$/i.test(f.name) && f.type!=="application/pdf"){ toast("Прикрепите PDF-файл", true); return; } if(f.size > 15*1024*1024){ toast("Файл больше 15 МБ", true); return; }
+      const b = e.target; b.disabled = true; b.textContent = "Загружаю файл…";
+      try{ const r = await fetch("/api/brief-rej-file", {method:"POST", headers:{"Content-Type":"application/pdf", Authorization:"Bearer " + UI.authToken}, body:f}); const j = await r.json().catch(()=>({}));
+        if(!r.ok) throw new Error(j.error || "Файл не загрузился"); file = {fileId:j.id, fileName:f.name}; }
+      catch(err){ toast(err.message, true); b.disabled = false; b.textContent = "Отклонить"; return; } }
+    closeModal(); res(Object.assign({reason:v}, file||{})); }; }); }
+function tzbRejFileBtn(r){ return r && r.fileId ? `<button type="button" class="btn btn-sm tzb-rejfile" data-f="${escapeHtml(r.fileId)}" data-n="${escapeHtml(r.fileName||"ТЗ.pdf")}">📎 ТЗ от тимлида</button>` : ""; }
+document.addEventListener("click", (e)=>{ const b = e.target.closest && e.target.closest(".tzb-rejfile"); if(!b) return; e.preventDefault(); crmDownload("/api/brief-rej-file/"+encodeURIComponent(b.dataset.f), b.dataset.n || "ТЗ.pdf").catch(err=> toast(err.message, true)); });
 async function tzbLoad(){ TZB.loading = true; apiFetch("/api/automation/brief-rejections").then(r=>{ TZB.rej = (r && r.items) || []; if(UI.tab==="tzBase") render(); }).catch(()=>{}); try{ TZB.data = await apiFetch("/api/automation/brief-requests"); TZB.err = null; }catch(e){ TZB.err = e.message; TZB.data = {requests:[], sent:[]}; }
   try{ TZB.unl = ((await apiFetch("/api/automation/brief-unlinked")) || {}).items || []; }catch(e){ TZB.unl = []; }
   { const me = UI.actorName, sc = bbScopeNames() || ((isMgrOnly() || isLargeUser()) && me ? [me] : null); // ТЗ на рассмотрении — только своё / своей команды
@@ -11015,7 +11025,7 @@ function tplTzBase(){
     if(!rj.length) return "";
     return `<div class="panel" style="padding:0;margin-bottom:14px;overflow:hidden"><div style="padding:14px 16px"><b style="font-size:15px">Отклонено · ${rj.length}</b> <span class="mut" style="font-size:12px">за 14 дней — с причиной от тимлида</span></div>
       ${rj.slice(0,60).map(r=> row(`<div><b>@${escapeHtml(r.nick||"—")}</b> <span class="mut">· ${escapeHtml(String(r.product||"").slice(0,30))}</span></div><span>${escapeHtml(r.manager||"—")}</span><span><span class="pv-st s-b">Отклонено</span></span><span><span class="mut">${escapeHtml(r.title||"ТЗ")} · ${escapeHtml(r.by||"")} · ${new Date(r.at).toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"})}</span><br><b style="color:#B42318">Причина:</b> ${escapeHtml(r.reason||"не указана")}</span>`,
-        r.pdf ? `<a class="btn btn-sm" target="_blank" rel="noopener" href="${escapeHtml(r.pdf)}">Открыть</a>` : "")).join("")}</div>`; })()}
+        tzbRejFileBtn(r) + (r.pdf ? `<a class="btn btn-sm" target="_blank" rel="noopener" href="${escapeHtml(r.pdf)}">Открыть</a>` : ""))).join("")}</div>`; })()}
   <div class="panel" style="padding:0;margin-bottom:14px;overflow:hidden">
     <div style="padding:14px 16px"><b style="font-size:15px">Утверждено · ${reviewOk.length + unlOk.length}</b> <span class="mut" style="font-size:12px">ждёт отправки — «Отправить блогеру», дальше уходит в WhatsApp само</span></div>
     ${reviewOk.length ? reviewOk.map(({d,v})=> row(`<div>${nick(d)}</div><span>${escapeHtml(d.responsible||"—")}</span><span><span class="pv-st s-ok">Утверждено</span></span><span class="mut">«${escapeHtml(v.title||"ТЗ")}»${v.leadApprovedBy?` · утвердил(а) ${escapeHtml(v.leadApprovedBy)}${/^Claude/i.test(String(v.approvedBy||""))?` · ${escapeHtml(tzbFrom(v).replace(/, ждёт проверки$/,""))}`:""}`:v.approvedBy?` · утвердил(а) ${escapeHtml(v.approvedBy)}`:""}</span>`,
@@ -11167,8 +11177,8 @@ function wireTzBase(){
   document.querySelectorAll(".tzb-utext").forEach(b=> b.onclick = ()=>{ const u = (TZB.unl||[]).find(x=> x.briefId===b.dataset.b); if(!u) return;
     openModal(`<h3 style="margin:0 0 6px">ТЗ @${escapeHtml(tzbH(u.handle))} · ${escapeHtml(u.product||"")}</h3><div class="mut" style="margin-bottom:8px">от ${escapeHtml(tzbAuthor(u.author))} через Claude${u.note?" · "+escapeHtml(u.note):""}</div><div class="tzb-md" style="font-size:12.5px;max-height:65vh;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px">${tzbMd(u.text||"")}</div><div style="text-align:right;margin-top:8px"><button class="btn" onclick="closeModal()">Закрыть</button></div>`); });
   document.querySelectorAll(".tzb-udec").forEach(b=> b.onclick = async ()=>{ const ap = b.dataset.d==="approve"; let reason = "";
-    if(!ap){ const u0 = (TZB.unl||[]).find(x=> x.briefId===b.dataset.b); reason = await tzbAskReason(u0 ? "@" + tzbH(u0.handle) + " · " + (u0.product||"") : ""); if(reason===null) return; }
-    try{ const r = await withBusy(b, ()=> apiFetch("/api/automation/brief-unlinked-decide", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({briefId:b.dataset.b, decision:b.dataset.d, reason})}));
+    if(!ap){ const u0 = (TZB.unl||[]).find(x=> x.briefId===b.dataset.b); const ans = await tzbAskReason(u0 ? "@" + tzbH(u0.handle) + " · " + (u0.product||"") : ""); if(ans===null) return; reason = ans; }
+    try{ const r = await withBusy(b, ()=> apiFetch("/api/automation/brief-unlinked-decide", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(Object.assign({briefId:b.dataset.b, decision:b.dataset.d}, typeof reason==="object" ? reason : {reason}))}));
       if(!ap) tzbLoad();
       if(ap){ const u = (TZB.unl||[]).find(x=> x.briefId===b.dataset.b); if(u) u.decision = r.decision; } else TZB.unl = (TZB.unl||[]).filter(x=> x.briefId!==b.dataset.b);
       toast(ap ? "ТЗ утверждено" : "ТЗ отклонено"); render(); }catch(e){ toast(e.message, true); } });
@@ -11177,8 +11187,8 @@ function wireTzBase(){
     try{ const r = await withBusy(b, ()=> apiFetch("/api/automation/brief-attach", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({briefId:b.dataset.b, integrationId:sel.value})}));
       toast(r.warning ? "Привязано, но: "+r.warning : "Привязано — через 1–2 минуты ТЗ появится с PDF в «На рассмотрении» у интеграции"); TZB.unl = (TZB.unl||[]).filter(x=> x.briefId!==b.dataset.b); render(); setTimeout(async ()=>{ await DataManager.refresh(); TZB.data = null; render(); }, 90000); }catch(e){ toast(e.message, true); } });
   // 30.11.2026 (Нина): тимлид/руководитель может отклонить ТЗ на рассмотрении — оно убирается из интеграции.
-  document.querySelectorAll(".tzb-reject").forEach(b=> b.onclick = async ()=>{ const reason = await tzbAskReason(`«${b.dataset.t}» — уберётся из интеграции, менеджер сможет запросить новое`); if(reason===null) return;
-    try{ await withBusy(b, ()=> apiFetch('/api/automation/brief-remove/'+b.dataset.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({versionId:b.dataset.v, reason})})); tzbLoad();
+  document.querySelectorAll(".tzb-reject").forEach(b=> b.onclick = async ()=>{ const ans = await tzbAskReason(`«${b.dataset.t}» — уберётся из интеграции, менеджер сможет запросить новое`); if(ans===null) return;
+    try{ await withBusy(b, ()=> apiFetch('/api/automation/brief-remove/'+b.dataset.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({versionId:b.dataset.v}, ans))})); tzbLoad();
       const d = (DataManager.state.microInfluencerDeals||[]).find(x=> String(x.id)===String(b.dataset.id)); if(d && d.flowBriefHistory) d.flowBriefHistory = d.flowBriefHistory.filter(x=> x.versionId!==b.dataset.v);
       toast("ТЗ отклонено"); render(); DataManager.refresh().then(()=>{ if(UI.tab==="tzBase") render(); }).catch(()=>{}); }catch(e){ toast(e.message, true); } });
   document.querySelectorAll(".tzb-approve").forEach(b=> b.onclick = async ()=>{ try{ const r = await withBusy(b, ()=> apiFetch('/api/automation/brief-approve/'+b.dataset.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({versionId:b.dataset.v})})); const d = (DataManager.state.microInfluencerDeals||[]).find(x=> String(x.id)===String(b.dataset.id)); const v = d && (d.flowBriefHistory||[]).find(x=> x.versionId===b.dataset.v); if(v) Object.assign(v, {leadApprovedBy:r.leadApprovedBy, leadApprovedAt:r.leadApprovedAt}); toast("ТЗ утверждено — теперь можно отправить блогеру"); render(); }catch(e){ toast(e.message,true); } });
