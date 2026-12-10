@@ -241,7 +241,10 @@ function createContracts({ getState, env = process.env, dataDir, persist = () =>
         const deal = b.dealId ? (st.microInfluencerDeals || []).find((d) => d.id === +b.dealId) : null;
         const nick = String(b.blogger || '').replace(/^@/, '').trim().slice(0, 80);
         const all = store(); const seq = all.filter((x) => x.date === date).length + 1;
-        const c = { id: (all.reduce((m, x) => Math.max(m, x.id), 0) || 0) + 1, number: `${pad(seq)}.${date.slice(8, 10)}-${date.slice(5, 7)}-${date.slice(0, 4)}`, date, city: String(b.city || '').trim().slice(0, 60) || undefined,
+        // 10.12.2026 (Нина): номер договора можно вписать самим; пусто — как раньше, авто «NN.ДД-ММ-ГГГГ»
+        const own = String(b.number || '').replace(/^№\s*/, '').trim().slice(0, 40);
+        if (own && all.some((x) => !x.cancelled && String(x.number).toLowerCase() === own.toLowerCase())) throw fail(409, `Договор № ${own} уже есть — укажите другой номер`);
+        const c = { id: (all.reduce((m, x) => Math.max(m, x.id), 0) || 0) + 1, number: own || `${pad(seq)}.${date.slice(8, 10)}-${date.slice(5, 7)}-${date.slice(0, 4)}`, date, city: String(b.city || '').trim().slice(0, 60) || undefined,
           blogger: nick ? '@' + nick : '', dealId: deal ? deal.id : null, manager: (deal && deal.responsible) || req.session.name || '', createdBy: req.session.name || '', createdAt: new Date().toISOString(),
           requisites, useIg, useTt, instagram: String(b.instagram || '').trim() || (nick ? `https://www.instagram.com/${nick}/` : ''), tiktok: String(b.tiktok || '').trim() || (nick ? `https://www.tiktok.com/@${nick}` : ''),
           videos, stories, amount, source: String(b.source || '').slice(0, 4000) };
