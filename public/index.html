@@ -10645,12 +10645,15 @@ function monthPlanFact(month, names){
   const contrib = new Map(); try{ computeMicroInfluencerRomi().forEach(r=> contrib.set(r.deal.id, Number(r.netContribution)||0)); }catch(e){}
   const deals = (DataManager.state.microInfluencerDeals||[]).filter(d=> set.has(calNormName(d.responsible)) && String(microDealDate(d)||"").startsWith(month) && !/отмен/i.test(String(d.problemStatus||"")));
   const pub = deals.filter(d=> microDealPublished(d));
+  // 11.12.2026 (Нина): «Доп. видео» не засчитываются в план по видео, блогерам и товарам (бюджет и вклад — как были)
+  const isExtra = d=> /доп/i.test(String(d.coopType||""));
+  const cnt = deals.filter(d=> !isExtra(d)), cntPub = cnt.filter(d=> microDealPublished(d));
   const key = d=> String(d.instagramAccount||d.blogerName||"").toLowerCase().replace(/^https?:\/\/(www\.)?instagram\.com\//,"").replace(/[/?@].*$|^@/g,"").trim();
   const prod = {}; MONTH_PLAN_PRODUCTS.forEach(p=> prod[p.k] = {n:0, pub:0, cost:0, carry:0});
   const own = d=> microDealBudgetMonth(d) >= month;
-  deals.forEach(d=>{ const p = monthPlanProductOf(d); if(p){ const o = prod[p.k]; o.n++; if(own(d)) o.cost += microDealTotalCost(d); else o.carry += microDealTotalCost(d); if(microDealPublished(d)) o.pub++; } });
+  deals.forEach(d=>{ const p = monthPlanProductOf(d); if(p){ const o = prod[p.k]; const ex = isExtra(d); if(!ex) o.n++; if(own(d)) o.cost += microDealTotalCost(d); else o.carry += microDealTotalCost(d); if(!ex && microDealPublished(d)) o.pub++; } });
   const mine = deals.filter(own), carry = deals.filter(d=> !own(d)), sumC = arr=> arr.reduce((a,d)=> a+microDealTotalCost(d), 0);
-  return { n: deals.length, pub: pub.length, bl: new Set(deals.map(key).filter(Boolean)).size, blPub: new Set(pub.map(key).filter(Boolean)).size,
+  return { n: cnt.length, pub: cntPub.length, extraN: deals.length - cnt.length, bl: new Set(cnt.map(key).filter(Boolean)).size, blPub: new Set(cntPub.map(key).filter(Boolean)).size,
     cost: sumC(mine), costPub: sumC(mine.filter(d=> microDealPublished(d))),
     carryN: carry.length, carryCost: sumC(carry), carryMonth: vtShiftMonth(month, -1),
     partN: (()=>{ const pc = (MONTH_BUDGET_START[month]||{}).part; return pc ? mine.filter(d=> (vtBuyDate(d)||"") < pc.until && !d.budgetMonth).length : 0; })(),
@@ -10702,7 +10705,7 @@ function monthPlanPanelHtml(month, names, title){
   const bName = mN[Number(month.slice(5))-1], cName = mG[Number(F.carryMonth.slice(5))-1];
   const bStart = (MONTH_BUDGET_START[month]||{}).start, bStartTxt = bStart ? bStart.slice(8,10)+"."+bStart.slice(5,7) : "1-го числа";
   const main = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
-    ${mpTile("Видео в графике", F.n, "из " + P.out, `вышло ${F.pub} · ${F.n>=P.out?"план набран":"добрать "+(P.out-F.n)}`, F.pub, F.n, P.out, {today:td})}
+    ${mpTile("Видео в графике", F.n, "из " + P.out, `вышло ${F.pub} · ${F.n>=P.out?"план набран":"добрать "+(P.out-F.n)}${F.extraN?` · доп. видео ${F.extraN} не в плане`:""}`, F.pub, F.n, P.out, {today:td})}
     ${mpTile("Блогеры", F.bl, "из " + P.bl, `вышли ${F.blPub} · ${F.bl>=P.bl?"план набран":"добрать "+(P.bl-F.bl)}`, F.blPub, F.bl, P.bl, {today:td})}
     ${mpTile("Бюджет " + bName.slice(0,3) + ".", mpShort(F.cost), "из " + mpShort(P.bud), `свободно ${mpShort(Math.max(0,P.bud-F.cost))}${F.partN ? ` · в т.ч. набор ${mpShort(F.partCost)}` : ""}${F.carryN ? ` · переносы ${mpShort(F.carryCost)} — бюджет ${cName}` : ""}`, F.costPub, F.cost, P.bud, {limit:true, title: F.carryN ? `Бюджет ${bName}: интеграции, заведённые с ${bStartTxt}. Ещё ${F.carryN} интеграций на ${mpShort(F.carryCost)} заведены раньше (бюджет ${cName}) — они выходят в этом месяце и считаются в видео и блогерах, но в лимит денег не входят.` : ""})}
     ${mpTile("Вклад в продажи", mpShort(F.contrib), "цель " + mpShort(P.bud*2), `ROAS ${roas!=null?roas.toFixed(1).replace(".",","):"—"} · цель 2–3`, F.contrib, F.contrib, P.bud*3, {tick:P.bud*2})}</div>`;
