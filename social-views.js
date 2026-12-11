@@ -213,7 +213,7 @@ async function syncSocialViews(state, { force = false, month = null, kind: onlyK
           const recent = recentDays > 0 && pd && daysBetween(pd, today) >= 0 && daysBetween(pd, today) <= recentDays;
           if (!pd || (pd.slice(0, 7) !== month && !recent)) continue;
           const prev = d.socialViewsAuto && d.socialViewsAuto[t.net];
-          const fresh = prev && prev.url === t.url && prev.fetchedAt && started - Date.parse(prev.fetchedAt) < H;
+          const fresh = prev && prev.url === t.url && prev.fetchedAt && started - Date.parse(prev.fetchedAt) < H && prev.caption !== undefined;   // без описания — перепроверяем (11.12.2026)
           if (!fresh) jobs.push({ d, kind, t });
           continue;
         }
