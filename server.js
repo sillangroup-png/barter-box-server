@@ -2102,6 +2102,28 @@ app.post("/api/attribution/recalc", requireAuth, async (req,res)=>{
 });
 // Ручного запуска больше нет (15.10.2026): просмотры обновляет только сам сервер — ролики текущего месяца,
 // каждый раз в 3 дня. Маршрут оставлен, чтобы старая страница получила понятный ответ.
+// 11.12.2026 (Нина): ролики без артикула Kaspi в описании — список и Excel. Описания собираются вместе с просмотрами.
+app.get("/api/social-views/articles", requireAuth, (req,res)=>{
+  const s = req.session || {};
+  if(s.role !== "manager" && s.role !== "marketer") return res.status(403).json({error:"Нет доступа"});
+  const month = /^\d{4}-\d{2}$/.test(String(req.query.month||"")) ? String(req.query.month) : new Date(Date.now()+5*3600e3).toISOString().slice(0,7);
+  const scope = app.locals.bbScope ? app.locals.bbScope(req) : ()=> true;
+  const rows = require("./social-views.js").articleReport(state, month, scope);
+  if(req.query.xlsx === "1"){
+    let XLSX = null; try{ XLSX = require("xlsx"); }catch(e){}
+    if(!XLSX) return res.status(503).json({error:"Excel недоступен"});
+    const only = req.query.all === "1" ? rows : rows.filter(r=> r.status !== "есть");
+    const aoa = [["Дата","Менеджер","Блогер","Товар","Тип","Артикул в описании","Найдено","Instagram","TikTok","Описание"], ...only.map(r=> [r.date, r.manager, r.blogger, r.product, r.coopType, r.status, r.codes, r.igUrl, r.ttUrl, r.caption])];
+    const ws = XLSX.utils.aoa_to_sheet(aoa); ws["!cols"] = [10,12,24,30,16,12,14,40,40,80].map(w=>({wch:w}));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Артикулы");
+    const buf = XLSX.write(wb, {type:"buffer", bookType:"xlsx"});
+    res.setHeader("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + encodeURIComponent("без_артикула_" + month + ".xlsx"));
+    return res.send(buf);
+  }
+  const counts = {"нет":0, "не проверено":0, "есть":0}; rows.forEach(r=> counts[r.status]++);
+  res.json({ month, counts, rows });
+});
 app.post("/api/social-views/sync", requireAuth, (req,res)=>{
   res.status(403).json(Object.assign({error:"Охваты обновляются только по секретной ссылке администратора"}, state.socialViewsSync || {}));
 });

@@ -117,6 +117,7 @@ function parseIg(items) {
       views, likes: it.likesCount != null && it.likesCount >= 0 ? Number(it.likesCount) : null,
       comments: it.commentsCount != null ? Number(it.commentsCount) : null,
       type: it.type || it.productType || null, owner: it.ownerUsername || null,
+      caption: typeof it.caption === "string" ? it.caption.slice(0, 1500) : null,
       error: views ? null : "у поста нет просмотров (фото/карусель) — охват вручную",
     });
   }
@@ -135,6 +136,7 @@ function parseTt(items) {
       views: Number(it.playCount) || null, likes: it.diggCount != null ? Number(it.diggCount) : null,
       comments: it.commentCount != null ? Number(it.commentCount) : null, shares: it.shareCount != null ? Number(it.shareCount) : null,
       owner: (it.authorMeta && (it.authorMeta.name || it.authorMeta.nickName)) || null, error: null,
+      caption: typeof it.text === "string" ? it.text.slice(0, 1500) : null,
     };
     if (!rec.views) rec.error = "просмотры не отдаются";
     if (it.id) byKey.set("id:" + it.id, rec);
@@ -155,7 +157,9 @@ function applyResult(deal, t, res, nowIso) {
   if (rec.error && !rec.views) {
     rec.errors = (sameLink ? prev.errors || 0 : 0) + 1;
     if (sameLink && prev.views) { rec.views = prev.views; rec.likes = prev.likes; rec.comments = prev.comments; }   // не теряем прошлую цифру
+    if (sameLink && prev.caption != null && rec.caption == null) { rec.caption = prev.caption; rec.captionAt = prev.captionAt; }
   } else rec.errors = 0;
+  if (rec.caption != null && !rec.captionAt) rec.captionAt = nowIso;
   deal.socialViewsAuto[t.net] = rec;
   if (rec.views) writeViews(deal, t.field, rec.views);
   return true;
@@ -254,4 +258,35 @@ async function syncSocialViews(state, { force = false, month = null, kind: onlyK
   } finally { running = false; }
 }
 
-module.exports = { syncSocialViews, reconcileStored, igShortcode, ttVideoId, ttKey, platformOfLink, targetsOf, isDue, applyResult, parseIg, parseTt };
+// 11.12.2026 (Нина): есть ли в описании ролика артикул Kaspi. Описание приходит вместе с просмотрами
+// (Instagram — подпись, TikTok — текст видео). Артикул = число из 8–10 цифр, слово «арт/артикул» или ссылка на kaspi.kz.
+function articleOf(caption) {
+  if (caption == null) return null;
+  const t = String(caption);
+  const codes = [...new Set((t.match(/(?<!\d)\d{8,10}(?!\d)/g) || []))];
+  const has = codes.length > 0 || /kaspi\.kz\/shop/i.test(t) || /(^|[^а-яё])арт(икул)?[\s.:№#-]*\d/i.test(t);
+  return { has, codes };
+}
+// Список вышедших роликов месяца с проверкой описания. filter(deal) — права (своё/команда).
+function articleReport(state, month, filter) {
+  const rows = [];
+  for (const d of state.microInfluencerDeals || []) {
+    const pd = pubDateOf(d, "micro");
+    if (!pd || pd.slice(0, 7) !== month || (filter && !filter(d))) continue;
+    const ts = targetsOf(d, "micro");
+    if (!ts.length) continue;
+    const sv = d.socialViewsAuto || {};
+    const nets = ts.map((t) => { const r = sv[t.net]; const ok = r && r.url === t.url && r.caption != null; return { net: t.net, url: t.url, checked: !!ok, art: ok ? articleOf(r.caption) : null, caption: ok ? r.caption : "" }; });
+    const checked = nets.filter((x) => x.checked);
+    const status = !checked.length ? "не проверено" : checked.some((x) => x.art && x.art.has) ? "есть" : "нет";
+    rows.push({ id: d.id, date: pd, manager: d.responsible || "", blogger: d.instagramAccount || d.blogerName || "", product: d.product || "", coopType: d.coopType || "",
+      status, codes: [...new Set(checked.flatMap((x) => (x.art && x.art.codes) || []))].join(", "),
+      igUrl: (nets.find((x) => x.net === "ig") || {}).url || "", ttUrl: (nets.find((x) => x.net === "tt") || {}).url || "",
+      caption: checked.map((x) => (x.net === "ig" ? "IG: " : "TT: ") + String(x.caption || "").replace(/\s+/g, " ").slice(0, 300)).join(" | ") });
+  }
+  const order = { "нет": 0, "не проверено": 1, "есть": 2 };
+  rows.sort((a, b) => order[a.status] - order[b.status] || String(a.manager).localeCompare(String(b.manager), "ru") || String(b.date).localeCompare(String(a.date)));
+  return rows;
+}
+
+module.exports = { articleOf, articleReport, syncSocialViews, reconcileStored, igShortcode, ttVideoId, ttKey, platformOfLink, targetsOf, isDue, applyResult, parseIg, parseTt };
