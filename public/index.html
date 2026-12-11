@@ -6932,6 +6932,7 @@ function tplMicroInfluencers(){
           <button class="btn btn-ghost btn-sm" id="export-micro-csv-btn">Экспорт CSV</button>
           <button class="btn btn-ghost btn-sm" id="import-micro-csv-btn">Импорт CSV</button>
           <input type="file" id="import-micro-csv-input" accept=".csv" class="hide">
+          <button class="btn btn-ghost btn-sm" id="micro-articles-btn" title="Ролики, где в описании нет артикула Kaspi">Без артикула в описании</button>
           <button class="btn btn-primary btn-sm" id="new-micro-btn">+ Интеграция</button>
         </div>
       </div>
@@ -11109,6 +11110,27 @@ async function dlvPdf(url, fname){
     pdf.save(fname + ".pdf");
   } finally { fr.remove(); }
 }
+
+// 11.12.2026 (Нина): ролики без артикула Kaspi в описании. Описание собирается вместе с просмотрами (раз в 3 дня / по секретной ссылке).
+async function modalMicroArticles(month){
+  openModal(`<div class="modal-head"><h3>Артикул в описании · ${escapeHtml(month)}</h3><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div><div class="modal-body" id="art-body"><div class="mut">Загружаю…</div></div>`);
+  let j; try{ j = await apiFetch("/api/social-views/articles?month=" + encodeURIComponent(month)); }catch(e){ document.getElementById("art-body").innerHTML = `<div class="mut">${escapeHtml(e.message)}</div>`; return; }
+  const c = j.counts || {}, rows = j.rows || [];
+  const st = {"нет":"color:#C0392B;font-weight:700","не проверено":"color:#9A6400","есть":"color:#1E8E5A"};
+  const link = (u, t)=> u && /^https?:\/\//.test(u) ? `<a href="${escapeHtml(u)}" target="_blank" rel="noopener">${t}</a>` : "";
+  const list = rows.filter(r=> r.status !== "есть");
+  document.getElementById("art-body").innerHTML = `
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:13px">
+      <span style="${st["нет"]}">нет артикула: ${c["нет"]||0}</span><span style="${st["не проверено"]}">ещё не проверено: ${c["не проверено"]||0}</span><span style="${st["есть"]}">есть: ${c["есть"]||0}</span>
+      <span style="flex:1"></span><button class="btn btn-sm" id="art-xlsx">Excel (без артикула)</button><button class="btn btn-ghost btn-sm" id="art-xlsx-all">Excel (все)</button></div>
+    <div class="mut" style="font-size:12px;margin-bottom:8px">Проверяется описание Reels и TikTok: артикул — число из 8–10 цифр, «арт./артикул» или ссылка на Kaspi. Описание подтягивается вместе с просмотрами, поэтому свежие ролики сначала «не проверено». Сторис не проверяются.</div>
+    <div class="table-wrap" style="max-height:60vh;overflow:auto"><table class="tbl" style="font-size:12.5px"><thead><tr><th>Дата</th><th>Менеджер</th><th>Блогер</th><th>Товар</th><th>Артикул</th><th>Ролик</th><th>Описание</th></tr></thead><tbody>
+    ${list.length ? list.map(r=> `<tr><td style="white-space:nowrap">${escapeHtml(r.date.slice(8,10)+"."+r.date.slice(5,7))}</td><td>${escapeHtml(r.manager)}</td><td>${escapeHtml(String(r.blogger).replace(/^https?:\/\/(www\.)?instagram\.com\//,"").replace(/[/?].*$/,""))}</td><td>${escapeHtml(r.product)}</td><td style="${st[r.status]||""};white-space:nowrap">${escapeHtml(r.status)}</td><td style="white-space:nowrap">${link(r.igUrl,"IG")} ${link(r.ttUrl,"TT")}</td><td class="mut" style="font-size:11.5px;max-width:360px">${escapeHtml(String(r.caption||"").slice(0,220))}</td></tr>`).join("") : `<tr><td colspan="7" class="mut">У всех вышедших роликов артикул в описании есть</td></tr>`}
+    </tbody></table></div>`;
+  const dl = (all)=> crmDownload("/api/social-views/articles?xlsx=1&month=" + encodeURIComponent(month) + (all?"&all=1":""), (all?"артикулы_":"без_артикула_") + month + ".xlsx").catch(e=> toast(e.message, true));
+  document.getElementById("art-xlsx").onclick = ()=> dl(false);
+  document.getElementById("art-xlsx-all").onclick = ()=> dl(true);
+}
 // 08.12.2026: PDF собираем в отдельном невидимом iframe — на него не влияют прокрутка, ширина окна и стили сайта (раньше был пустой/обрезанный PDF)
 async function tzBuildPdfBlob(x){
   const { h2c, JsPDF } = await tzPdfLibs();
@@ -12432,6 +12454,7 @@ function wireDeskTab(){
 
   else if(UI.tab==="microInfluencers"){
     document.getElementById("new-micro-btn").onclick = ()=> modalMicroDeal(null);
+    { const ab = document.getElementById("micro-articles-btn"); if(ab) ab.onclick = ()=> modalMicroArticles(UI.microMonth || todayStr().slice(0,7)); }
     document.querySelectorAll(".micro-more").forEach(b=> b.onclick = e=>{ e.stopPropagation(); const d = ((DataManager.state||{}).microInfluencerDeals||[]).find(x=> String(x.id)===b.dataset.id); if(d) modalMicroMore(d); });
     document.querySelectorAll(".mg-card").forEach(c=>{ c.onclick = ()=>{ UI.microGroupOpen = UI.microGroupOpen===c.dataset.group ? "" : c.dataset.group; renderDeskTab(); }; });
     document.querySelectorAll(".mbc-open").forEach(b=>{ b.onclick = e=>{ e.stopPropagation(); openMicroBloggerCard(b.dataset.name); }; });
