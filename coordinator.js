@@ -1301,11 +1301,12 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
     // 23.11.2026: кнопка менеджера — ручное действие, пишем любому блогеру с номером (не только пилот COORD_PILOT_MANAGER).
     if (!waNumber(d.phone)) fail("У блогера нет номера WhatsApp");
     if (transport() === "none" && !chatappFor(d.phone)) fail("Отправка не настроена: в Render нет WAZZUP_API_KEY / BITRIX_WEBHOOK_URL");
-    if (d.coordStop) fail("Напоминания для этой строки остановлены");
     const pd = String(d.plannedDate || "").slice(0, 10), today = almatyDate();
     const stage = stageOf(d), due = dueOf(d);
     let kind, ds;
     const ownText = String(own || "").trim().slice(0, 1000);
+    // 14.12.2026 (Нина): «стоп» выключает только АВТО-напоминания и шаблонные «напомнить»; своё сообщение менеджера уходит всегда
+    if (d.coordStop && !ownText) fail("Автонапоминания для этой строки остановлены — напишите своё сообщение в чате блогера");
     if (ownText) { kind = "own"; }
     else if (force === "video_today" && !["received", "approved", "published"].includes(stage)) { kind = "video_today"; ds = ddmm(today); }
     else if (stage === "approved") { kind = "link_ask"; ds = ddmm(pd); }
