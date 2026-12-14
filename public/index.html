@@ -2794,7 +2794,8 @@ function microResponsibleSummary(month){
     if(!map[name]) map[name] = {responsible:name, bloggers:new Map(), forProduct:new Set(), problem:new Set(), dealsCount:0, extraCount:0, extraPub:0, inProgress:0, published:0, totalReach:0, reachNoViral:0, viralCount:0};
     const a = map[name];
     // 11.12.2026 (Нина): «Доп. видео» — отдельно, не в план интеграций и блогеров
-    if(/доп/i.test(String(d.coopType||""))){ a.extraCount++; if(microDealPublished(d)) a.extraPub++; return; }
+    // 14.12.2026 (Нина): охваты доп. видео (в т.ч. собранные по секретной ссылке) идут в общий охват менеджера
+    if(/доп/i.test(String(d.coopType||""))){ a.extraCount++; if(microDealPublished(d)) a.extraPub++; const r = microDealFactReach(d); a.totalReach += r; if(r >= MICRO_VIRAL_REACH_MIN) a.viralCount++; else a.reachNoViral += r; return; }
     if(isMicroForProduct(d)) a.forProduct.add(microBloggerKey(d.blogerName));
     if(microProblemActive(d)) a.problem.add(microBloggerKey(d.blogerName));
     // Город/категория запоминаются по блогеру (не по интеграции), чтобы разбивка ниже (в
