@@ -112,12 +112,15 @@ function parseIg(items) {
     const code = it.shortCode || igShortcode(it.url) || igShortcode(it.inputUrl);
     if (!code) continue;
     if (it.error || it.errorDescription) { byCode.set(code, { error: String(it.errorDescription || it.error).slice(0, 120) }); continue; }
-    const views = Number(it.videoPlayCount) || Number(it.videoViewCount) || null;
+    // 14.12.2026: Apify часто отдаёт Reels без videoPlayCount — пробуем все известные поля просмотров
+    const views = Number(it.videoPlayCount) || Number(it.igPlayCount) || Number(it.playCount) || Number(it.videoViewCount) || Number(it.viewCount) || Number(it.views) || Number(it.plays) || null;
+    const countKeys = views ? null : Object.keys(it).filter((k) => /count|play|view/i.test(k)).slice(0, 12).map((k) => k + "=" + String(it[k]).slice(0, 20)).join(", ");
     byCode.set(code, {
       views, likes: it.likesCount != null && it.likesCount >= 0 ? Number(it.likesCount) : null,
       comments: it.commentsCount != null ? Number(it.commentsCount) : null,
       type: it.type || it.productType || null, owner: it.ownerUsername || null,
       caption: typeof it.caption === "string" ? it.caption.slice(0, 1500) : null,
+      debugKeys: countKeys || undefined,
       error: views ? null : "у поста нет просмотров (фото/карусель) — охват вручную",
     });
   }
