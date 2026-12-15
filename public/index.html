@@ -2688,8 +2688,8 @@ const MICRO_PLAN_NEW_MANAGER_V3 = 70, MICRO_INT_PLAN_NEW_MANAGER_V3 = 100;
 const MONTH_PLAN_PRODUCTS = [
   {k:"vitc", t:"Vitamin C", bc:["4650358457580","SKUA000851100","2000000041278","2000000035215","4650358458891","4650358455579","SKUA000677100","4650358450284","4650358455500","4650195824316","SKUA000677600"], re:/витамин|vitamin|энзим/i},
   {k:"pal4", t:"Палетка 4в1", bc:["4620400204646"], re:/4\s*в\s*1|4\s*in\s*1|скульптурир/i},
-  {k:"atopyx", t:"Atopyx", bc:["4620400203465","SKUA000935800","4620400204301"], re:/atopyx|атопи/i},
-  {k:"lum", t:"Luminous", bc:["4620400207302"], re:/luminous|люминус|палетк[а-я]* теней/i},
+  {k:"atopyx", t:"Atopyx", bc:["4620400203465","SKUA000935800","4620400204301","4620400208590","2000000043463"], re:/atopyx|атопи/i},
+  {k:"lum", t:"Luminous", bc:["4620400207302","4620400210081"], re:/luminous|люминус|палетк[а-я]* теней/i},
   {k:"sos", t:"SOS-стик", bc:["4620400208330"], re:/s\.?o\.?s|сухой кожи|сухих участков/i},
   {k:"bb", t:"ББ-крем", bc:["4620400203571","4620400203588"], re:/(^|[^a-zа-яё])(bb|бб|вв)([^a-zа-яё]|$)|invisible skin/i}];
 // 04.12.2026: товар вписан словами («бб крем 02», «палетка 4в1») — сами ставим ШК, себестоимость подтянется по ШК.
@@ -4962,10 +4962,10 @@ function dashMonthPlanHtml(M, mgr){
   let names = Object.keys(t).filter(n=> !sc || sc.includes(n)); if(mgr) names = names.filter(n=> n===mgr); if(!names.length) return "";
   const mini = (dark, light, plan, limit)=>{ const mx = Math.max(plan, light, 1), w = v=> Math.min(100, v/mx*100).toFixed(1), over = limit && light > plan;
     return `<div style="position:relative;height:8px;background:#FBEFF4;border-radius:5px;overflow:hidden;margin-top:3px"><div style="position:absolute;left:0;top:0;bottom:0;width:${w(plan)}%;border-right:2px solid #E7A9C4"></div><div style="position:absolute;left:0;top:0;bottom:0;width:${w(light)}%;background:${over?"#F6B8B8":"#F3C7D7"}"></div><div style="position:absolute;left:0;top:0;bottom:0;width:${w(dark)}%;background:${over?"#C0392B":"#D6337E"}"></div></div>`; };
-  const cell = (dark, light, plan, txt, limit)=> `<td style="min-width:120px"><div style="font-size:12px;white-space:nowrap">${txt}</div>${mini(dark, light, plan, limit)}</td>`;
+  const cell = (dark, light, plan, txt, limit, sub)=> `<td style="min-width:120px"><div style="font-size:12px;white-space:nowrap">${txt}</div>${mini(dark, light, plan, limit)}${sub?`<div class="mut" style="font-size:11px;white-space:nowrap;margin-top:3px">${sub}</div>`:""}</td>`;
   const row = (label, ns, bold)=>{ const P = monthPlanSum(M, ns), F = monthPlanFact(M, ns), roas = F.costAllPub ? F.contrib / F.costAllPub : null;
     return `<tr style="${bold?"font-weight:700;background:var(--action-soft)":""}"><td>${escapeHtml(label)}</td>
-      ${cell(F.pub, F.n, P.out, `<b>${F.n}</b> / ${P.out} · вышло ${F.pub}`)}
+      ${cell(F.pub, F.n, P.out, `<b>${F.n}</b> / ${P.out} · вышло ${F.pub}`, false, `наши товары <b style="color:#2B2228">${F.ownN}</b> · вышло ${F.ownPub}<br>другие товары <b style="color:#2B2228">${F.othN}</b> · вышло ${F.othPub}`)}
       <td style="white-space:nowrap;font-size:12px">${F.extraN ? `<b>${F.extraN}</b> <span class="mut">· вышло ${F.extraPub}</span>` : `<span class="mut">—</span>`}</td>
       ${cell(F.blPub, F.bl, P.bl, `<b>${F.bl}</b> / ${P.bl}`)}
       <td style="white-space:nowrap;font-size:12px">${F.barBl ? `<b>${F.barBl}</b> <span class="mut">· вышли ${F.barBlPub}</span>` : `<span class="mut">—</span>`}</td>
@@ -4979,7 +4979,7 @@ function dashMonthPlanHtml(M, mgr){
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap"><b>План на ${["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"][Number(M.slice(5))-1]} · ${names.length>1?"команда":escapeHtml(names[0])}</b>
       <span class="mut" style="font-size:11.5px"><a href="#" style="font-weight:700" onclick="UI.mpDashOpen=${open?"false":"true"};render();return false">${open?"свернуть":"развернуть"}</a></span></div>
     ${open ? `<div style="margin-top:6px">${monthPlanPanelHtml(M, names, "")}</div>
-    ${names.length>1 ? `<div class="table-wrap" style="margin-top:10px"><table class="tbl" style="font-size:12.5px"><thead><tr><th>Менеджер</th><th>Видео в графике / план</th><th title="Доп. видео — отдельно, в план не входят">Доп. видео</th><th>Блогеры</th><th title="Блогеры только за товар — отдельно, в план блогеров не входят">Блогеры за товар</th><th>Бюджет месяца / план</th>${(MONTH_BUDGET_START[M]||{}).part ? `<th title="${escapeHtml(MONTH_BUDGET_START[M].part.hint)}">в т.ч. ${escapeHtml(MONTH_BUDGET_START[M].part.t)}</th>` : ""}${((MONTH_BUDGET_START[M]||{}).carry||[{t:"Из прошлого бюджета", hint:"заведены в прошлом месяце"}]).map(c=> `<th title="${escapeHtml(c.hint||"")}">${escapeHtml(c.t)}<br><span style="font-weight:500;text-transform:none">прошлый бюджет</span></th>`).join("")}<th>Вклад в продажи</th>${MONTH_PLAN_PRODUCTS.map(p=>`<th>${p.t}</th>`).join("")}</tr></thead>
+    ${names.length>1 ? `<div class="table-wrap" style="margin-top:10px"><table class="tbl" style="font-size:12.5px"><thead><tr><th>Менеджер</th><th title="Наши товары — товары плана месяца (Vitamin C, палетка 4в1, Atopyx, Luminous, SOS-стик, ББ-крем); другие — все остальные">Видео в графике / план</th><th title="Доп. видео — отдельно, в план не входят">Доп. видео</th><th>Блогеры</th><th title="Блогеры только за товар — отдельно, в план блогеров не входят">Блогеры за товар</th><th>Бюджет месяца / план</th>${(MONTH_BUDGET_START[M]||{}).part ? `<th title="${escapeHtml(MONTH_BUDGET_START[M].part.hint)}">в т.ч. ${escapeHtml(MONTH_BUDGET_START[M].part.t)}</th>` : ""}${((MONTH_BUDGET_START[M]||{}).carry||[{t:"Из прошлого бюджета", hint:"заведены в прошлом месяце"}]).map(c=> `<th title="${escapeHtml(c.hint||"")}">${escapeHtml(c.t)}<br><span style="font-weight:500;text-transform:none">прошлый бюджет</span></th>`).join("")}<th>Вклад в продажи</th>${MONTH_PLAN_PRODUCTS.map(p=>`<th>${p.t}</th>`).join("")}</tr></thead>
       <tbody>${names.map(n=> row(n, [n])).join("")}${row("Итого", names, true)}</tbody></table></div>
       <div class="mut" style="font-size:11.5px;margin-top:6px">Цель по вкладу: ROAS 2 (вклад = 2 × бюджет), хорошо — ROAS 3. В столбцах товаров — видео в графике / максимум на товар (по 50 тыс. ₸ на видео). Бюджет месяца — интеграции, заведённые с ${(MONTH_BUDGET_START[M]||{}).start ? (MONTH_BUDGET_START[M].start.slice(8,10)+"."+MONTH_BUDGET_START[M].start.slice(5,7)) : "1-го числа"}; купленные раньше и перенесённые на этот месяц — в столбце «Переносы»: это прошлый бюджет, видео и блогеры у них считаются в план месяца, деньги — нет. ROAS — вклад к затратам всех вышедших.</div>` : ""}` : ""}
   </div>`;
@@ -10663,7 +10663,10 @@ function monthPlanFact(month, names){
   const own = d=> microDealBudgetMonth(d) >= month;
   deals.forEach(d=>{ const p = monthPlanProductOf(d); if(p){ const o = prod[p.k]; const ex = isExtra(d); if(!ex) o.n++; if(own(d)) o.cost += microDealTotalCost(d); else o.carry += microDealTotalCost(d); if(!ex && microDealPublished(d)) o.pub++; } });
   const mine = deals.filter(own), carry = deals.filter(d=> !own(d)), sumC = arr=> arr.reduce((a,d)=> a+microDealTotalCost(d), 0);
-  return { n: cnt.length, pub: cntPub.length, extraN: deals.length - cnt.length, extraPub: pub.length - cntPub.length, ...(()=>{ // 11.12.2026 (Нина): блогеры «за товар» — отдельно, в план блогеров не входят (кто был и платным, и за товар — платный)
+  // 15.12.2026 (Нина): видео в плане — отдельно «наши товары» (товары плана месяца) и «другие товары»
+  const isOwnProd = d=> !!monthPlanProductOf(d);
+  return { ownN: cnt.filter(isOwnProd).length, ownPub: cntPub.filter(isOwnProd).length, othN: cnt.filter(d=> !isOwnProd(d)).length, othPub: cntPub.filter(d=> !isOwnProd(d)).length,
+    n: cnt.length, pub: cntPub.length, extraN: deals.length - cnt.length, extraPub: pub.length - cntPub.length, ...(()=>{ // 11.12.2026 (Нина): блогеры «за товар» — отдельно, в план блогеров не входят (кто был и платным, и за товар — платный)
       const paidK = new Set(cnt.filter(d=> !isMicroForProduct(d)).map(key).filter(Boolean)), paidPubK = new Set(cntPub.filter(d=> !isMicroForProduct(d)).map(key).filter(Boolean));
       const barK = new Set(cnt.filter(d=> isMicroForProduct(d)).map(key).filter(k=> k && !paidK.has(k))), barPubK = new Set(cntPub.filter(d=> isMicroForProduct(d)).map(key).filter(k=> k && !paidK.has(k)));
       return { bl: paidK.size, blPub: paidPubK.size, barBl: barK.size, barBlPub: barPubK.size }; })(),
