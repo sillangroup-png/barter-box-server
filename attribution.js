@@ -33,7 +33,7 @@
 //    один раз (строка крупных), вторая duplicate. Отменённые (cancelled) не считаются.
 // ============================================================================
 
-const PARAMS_VERSION = "attrib-v13.2-2026-11-27";
+const PARAMS_VERSION = "attrib-v13.3-2026-12-15";
 // v13.2 (27.11.2026, Madlen 7–8.11: охват не заполнен → брался медианный охват ВСЕХ выходов ≈9,7 тыс. и потолок 25 ₸/просмотр
 //   срезал вклад до ~242 тыс.): если охват не заполнен — сначала охват этого же блогера по другим выходам, потом медиана
 //   своего типа (крупные отдельно от микро); при охвате «по медиане» потолок по охвату не применяется.
@@ -71,7 +71,9 @@ const HALF_LIFE_HOURS_STORIES = 8;
 const MIN_FIT_DAYS = 10;
 const MIN_EXPOSED_DAYS = 4;
 const PRICE_DRIFT_TOLERANCE = 0.05;
-const MAX_PURCHASES_PER_VIEW = 1 / 330;
+const MAX_PURCHASES_PER_VIEW = 1 / 330;          // сторис (пока прежний)
+const MAX_PURCHASES_PER_VIEW_VIDEO = 1 / 5000;   // v13.3: видео — не больше 1 покупки на 5 000 просмотров
+const MIN_VIDEO_VIEWS = 10000;                   // v13.3: видео меньше 10 000 просмотров — вклад 0
 const MAX_KZT_PER_VIEW = 25;
 const STORE_LIFT_MAX = 6, PROMO_LIFT_CAP = Math.max(1, Number(process.env.ATTRIB_PROMO_LIFT_CAP) || 2); // поправка на Жұму не больше ×2 (меняется в Render)
 // Общие распродажи Kaspi: «YYYY-MM-DD» или «YYYY-MM-DD..YYYY-MM-DD», через запятую. Kaspi Жұма осень 2026 — 5–8 ноября.
@@ -548,7 +550,8 @@ function planAttribution({ placements, resolution, daily, weekdayFactor, listedS
       let units = u0 + uT + uS, capped = false;
       // v13: потолок по охвату — и в покупках, и в тенге; действует и при оценённом охвате
       if (units > 0 && m.reachUsed > 0 && !m.reachFromMedian) {
-        const kU = units > m.reachUsed * MAX_PURCHASES_PER_VIEW ? (m.reachUsed * MAX_PURCHASES_PER_VIEW) / units : 1;
+        const ppv = m.format.stories ? MAX_PURCHASES_PER_VIEW : MAX_PURCHASES_PER_VIEW_VIDEO;
+        const kU = !m.format.stories && m.reachUsed < MIN_VIDEO_VIEWS ? 0 : (units > m.reachUsed * ppv ? (m.reachUsed * ppv) / units : 1);
         const kzt = (k0 + kT + kS) * kU;
         const kK = kzt > m.reachUsed * MAX_KZT_PER_VIEW ? (m.reachUsed * MAX_KZT_PER_VIEW) / kzt : 1;
         const k = kU * kK;
@@ -557,7 +560,7 @@ function planAttribution({ placements, resolution, daily, weekdayFactor, listedS
       const conf = m.reachEstimated || bl.step === 4 ? "L" : (bl.step === 3 || minShare < 0.5 || w.priceGap ? "M" : "H");
       const preLevel = tl.pre.length ? tl.pre.reduce((a, v) => a + v, 0) / tl.pre.length : null;
       const ctrlIdx = tl.idx.length ? tl.idx.reduce((a, v) => a + v, 0) / tl.idx.length : null;
-      push(m.id, { code, status: k0 + kT + kS >= 1 ? "ok" : "zero", k0: Math.floor(k0), kT: Math.floor(kT), kS: Math.floor(kS), uS, tailDays: tl.days, preLevel, ctrlIdx,
+      push(m.id, { code, lowViews: !m.format.stories && m.reachUsed > 0 && !m.reachFromMedian && m.reachUsed < MIN_VIDEO_VIEWS, stories: !!m.format.stories, status: k0 + kT + kS >= 1 ? "ok" : "zero", k0: Math.floor(k0), kT: Math.floor(kT), kS: Math.floor(kS), uS, tailDays: tl.days, preLevel, ctrlIdx,
         units, conf, bl, parts, capped, growing: w.open, priceGap: w.priceGap, promoGap: w.promoGap, q0: rec(code, m.d0).qty, price0: dayPrice.get(m.d0) });
     }
   }
@@ -586,7 +589,7 @@ function planAttribution({ placements, resolution, daily, weekdayFactor, listedS
       const ds = q.parts.map((r) => `${ddmmD(r.d)}: ${fmtQ(r.q)} шт при ожидаемых ${fmtQ(r.exp)}${Math.abs(r.price / q.bl.p0 - 1) > PRICE_DRIFT_TOLERANCE ? ` (цена ${fmt(r.price)} ₸ — ожидание с учётом цены)` : ""} ${r.promo ? (r.lift > 1.001 ? `(Kaspi Жұма: ожидание поднято ×${r.lift.toFixed(2)} на общий рост магазина) ` : "(Kaspi Жұма) ") : ""}→ +${fmtQ(r.ex)}` +
         (r.sh < 0.999 ? `, доля по охвату ${Math.round(r.sh * 100)}% (в этот день также ${r.others.slice(0, 3).join(", ")}${r.others.length > 3 ? "…" : ""})` : "") +
         (r.poolNote ? ` [${r.poolNote}]` : ""));
-      return `${base}; ${ds.join("; ")}` + tailTxt + (q.promoGap ? "; в дни Kaspi Жұма фона магазина нет — учтено только изменение цены" : "") + (q.capped ? `; срезано по охвату: не больше 1 покупки на 330 просмотров и ${MAX_KZT_PER_VIEW} ₸ на просмотр` : "");
+      return `${base}; ${ds.join("; ")}` + tailTxt + (q.promoGap ? "; в дни Kaspi Жұма фона магазина нет — учтено только изменение цены" : "") + (q.lowViews ? `; видео меньше ${fmt(MIN_VIDEO_VIEWS)} просмотров — продажи не засчитываем` : q.capped ? `; срезано по охвату: не больше 1 покупки на ${q.stories ? 330 : fmt(1 / MAX_PURCHASES_PER_VIEW_VIDEO)} просмотров и ${MAX_KZT_PER_VIEW} ₸ на просмотр` : "");
     });
     const head = `Итого ${fmt(t)} ₸ (≈${fmtQ(units)} шт) = день выхода ${fmt(k0)} ₸ + следующие дни ${fmt(kT)} ₸ + шлейф ${fmt(kS)} ₸. Уверенность: ${CONF_LABEL[conf]}.` +
       (growing ? " Всплеск ещё идёт — сумма может вырасти." : "");
