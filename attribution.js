@@ -33,7 +33,18 @@
 //    один раз (строка крупных), вторая duplicate. Отменённые (cancelled) не считаются.
 // ============================================================================
 
-const PARAMS_VERSION = "attrib-v13.4-2026-12-15";
+const PARAMS_VERSION = "attrib-v13.5-2026-12-15";
+// Ключ ролика по ссылке: Instagram /reel|p|tv/<код>, TikTok /video/<id>, иначе ссылка без параметров.
+function videoKey(url) {
+  const u = String(url || "").trim();
+  if (!u || !/^https?:\/\//i.test(u)) return null;
+  let m = u.match(/instagram\.com\/(?:[^/]+\/)?(?:reels?|p|tv)\/([A-Za-z0-9_-]+)/i);
+  if (m) return `ig:${m[1]}`;
+  m = u.match(/tiktok\.com\/.*video\/(\d+)/i);
+  if (m) return `tt:${m[1]}`;
+  if (/drive\.google\.com/i.test(u)) return null; // папка с материалами, не ролик
+  return u.split(/[?#]/)[0].replace(/\/+$/, "").toLowerCase();
+}
 // v13.2 (27.11.2026, Madlen 7–8.11: охват не заполнен → брался медианный охват ВСЕХ выходов ≈9,7 тыс. и потолок 25 ₸/просмотр
 //   срезал вклад до ~242 тыс.): если охват не заполнен — сначала охват этого же блогера по другим выходам, потом медиана
 //   своего типа (крупные отдельно от микро); при охвате «по медиане» потолок по охвату не применяется.
@@ -321,14 +332,36 @@ function planAttribution({ placements, resolution, daily, weekdayFactor, listedS
   }
 
   // --- 2. Дубли одной интеграции в двух таблицах ---
-  const groups = new Map();
+  // v13.5 (15.12.2026, Нина: dehnara 10.12 и sabi.sultan_ 11.12 — два РАЗНЫХ ролика склеивались в «дубль»):
+  //   блогер + дата + товар ещё не значит одна интеграция. Склеиваем только если ссылка на ролик та же
+  //   или у одной из строк ссылки нет; разные ссылки — разные выходы, каждый со своим охватом.
+  const roughGroups = new Map();
   for (const p of eligible) {
     const key = p.handle ? `${p.handle}|${p.d0}|${p.codes.join(",")}` : `id:${p.id}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(p);
+    if (!roughGroups.has(key)) roughGroups.set(key, []);
+    roughGroups.get(key).push(p);
+  }
+  const groups = [];
+  for (const members of roughGroups.values()) {
+    const byVideo = new Map();
+    const noVideo = [];
+    for (const m of members) {
+      const v = videoKey(m.video_url);
+      if (!v) { noVideo.push(m); continue; }
+      if (!byVideo.has(v)) byVideo.set(v, []);
+      byVideo.get(v).push(m);
+    }
+    const clusters = [...byVideo.values()];
+    if (!clusters.length) { groups.push(members); continue; }
+    // строки без ссылки — та же интеграция из другой таблицы: к ролику с наибольшим охватом
+    if (noVideo.length) {
+      clusters.sort((a, b) => Math.max(...b.map((m) => Number(m.reach) || 0)) - Math.max(...a.map((m) => Number(m.reach) || 0)));
+      clusters[0].push(...noVideo);
+    }
+    groups.push(...clusters);
   }
   const primaries = [];
-  for (const members of groups.values()) {
+  for (const members of groups) {
     members.sort((a, b) => (a.source === b.source ? Number(a.id) - Number(b.id) : a.source === "barter_box_deals" ? -1 : 1));
     const primary = members[0];
     const reaches = members.map((m) => Number(m.reach) || 0).filter((r) => r > 0);
@@ -697,7 +730,7 @@ async function runDailyAttribution(pgPool, { log = console.log } = {}) {
   const feedStart = fsr[0] ? fsr[0].d : null;
 
   const { rows: placements } = await pgPool.query(
-    `SELECT id::text AS id, source, blogger_handle, reach, followers, platform, kaspi_code, sku_name,
+    `SELECT id::text AS id, source, blogger_handle, reach, followers, platform, kaspi_code, sku_name, video_url,
             published_date::date::text AS published_date
      FROM public.influencer_placements WHERE ${PUBLISHED_SQL}`
   );
