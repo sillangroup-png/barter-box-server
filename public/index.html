@@ -4986,6 +4986,8 @@ function dashMonthPlanHtml(M, mgr){
   const mini = (dark, light, plan, limit)=>{ const mx = Math.max(plan, light, 1), w = v=> Math.min(100, v/mx*100).toFixed(1), over = limit && light > plan;
     return `<div style="position:relative;height:8px;background:#FBEFF4;border-radius:5px;overflow:hidden;margin-top:3px"><div style="position:absolute;left:0;top:0;bottom:0;width:${w(plan)}%;border-right:2px solid #E7A9C4"></div><div style="position:absolute;left:0;top:0;bottom:0;width:${w(light)}%;background:${over?"#F6B8B8":"#F3C7D7"}"></div><div style="position:absolute;left:0;top:0;bottom:0;width:${w(dark)}%;background:${over?"#C0392B":"#D6337E"}"></div></div>`; };
   const cell = (dark, light, plan, txt, limit, sub)=> `<td style="min-width:120px"><div style="font-size:12px;white-space:nowrap">${txt}</div>${mini(dark, light, plan, limit)}${sub?`<div class="mut" style="font-size:11px;white-space:nowrap;margin-top:3px">${sub}</div>`:""}</td>`;
+  const allNames = Object.keys(t), TP = monthPlanSum(M, allNames), TF = monthPlanFact(M, allNames);
+  const teamProdDone = k=> TF.prod[k].n >= TP.prod[k][0];
   const row = (label, ns, bold)=>{ const P = monthPlanSum(M, ns), F = monthPlanFact(M, ns), roas = F.costAllPub ? F.contrib / F.costAllPub : null;
     return `<tr style="${bold?"font-weight:700;background:var(--action-soft)":""}"><td>${escapeHtml(label)}</td>
       ${/* 17.12.2026 (Нина): в плане — только видео на товары плана; другие товары — строкой ниже, доп. видео — отдельной колонкой */""}${cell(F.ownPub, F.ownN, P.out, `<b>${F.ownN}</b> / ${P.out} · вышло ${F.ownPub}`, false, F.othN ? `+ другие товары <b style="color:#2B2228">${F.othN}</b> · вышло ${F.othPub}` : "")}
@@ -4996,7 +4998,10 @@ function dashMonthPlanHtml(M, mgr){
       ${(MONTH_BUDGET_START[M]||{}).part ? `<td style="white-space:nowrap;font-size:12px">${F.partN ? `${mpShort(F.partCost)} <span class="mut">· ${F.partN} инт.</span>` : `<span class="mut">—</span>`}</td>` : ""}
       ${(F.carryParts && F.carryParts.length ? F.carryParts : [{n:F.carryN, cost:F.carryCost}]).map(x=> `<td style="white-space:nowrap;font-size:12px;color:#2B3A55">${x.n ? `${mpShort(x.cost)} <span class="mut">· ${x.n} инт.</span>` : `<span class="mut">—</span>`}</td>`).join("")}
       ${cell(F.contrib, F.contrib, P.bud*2, `<b>${mpShort(F.contrib)}</b> · ROAS ${roas!=null?roas.toFixed(1).replace(".",","):"—"}`)}
-      ${MONTH_PLAN_PRODUCTS.map(p=>{ const pl = P.prod[p.k], f = F.prod[p.k]; return cell(f.pub, f.n, pl[0], `${f.n}/${pl[0]}`, true); }).join("")}</tr>`; };
+      ${MONTH_PLAN_PRODUCTS.map(p=>{ const pl = P.prod[p.k], f = F.prod[p.k];
+        // 17.12.2026 (Нина): у менеджера меньше плана, но команда по товару план уже набрала — добирать не нужно
+        if(!bold && f.n < pl[0] && teamProdDone(p.k)) return cell(f.pub, f.n, f.n, `${f.n}/${pl[0]}`, false, `<span title="По команде ${escapeHtml(p.t)} уже ${TF.prod[p.k].n} из ${TP.prod[p.k][0]} — этому менеджеру добирать не нужно">команда набрала —<br>не добирать</span>`);
+        return cell(f.pub, f.n, pl[0], `${f.n}/${pl[0]}`, true); }).join("")}</tr>`; };
   const open = UI.mpDashOpen !== false;
   return `<div style="margin:6px 0 12px;border:1px solid #F1E1E8;border-radius:12px;padding:10px 12px;background:#fff">
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap"><b>План на ${["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"][Number(M.slice(5))-1]} · ${names.length>1?"команда":escapeHtml(names[0])}</b>
@@ -6149,7 +6154,8 @@ function tplMicroPlanProductsMonth(month){
   const pct = (f, p)=> p ? Math.round(f/p*100) : null;
   const pcell = (f, p)=>{ const v = pct(f, p); return `<td style="white-space:nowrap;font-weight:700;color:${v==null?"var(--ink-mute)":v>100?"#C0392B":v>=90?"var(--ok)":v>=60?"var(--warn)":"var(--bad)"}">${v==null?"—":v+"%"}${v>100?` <span style="font-weight:600;font-size:11px">сверх</span>`:""}</td>`; };
   const mgrLine = k=> names.filter(n=> perMgr[n].P.prod[k][0] || perMgr[n].F.prod[k].n).map(n=>{ const f = perMgr[n].F.prod[k].n, p = perMgr[n].P.prod[k][0];
-    return `<span style="white-space:nowrap;color:${f<p?"#B3261E":"#6E6168"}">${escapeHtml(n)} ${f}/${p}</span>`; }).join(" · ");
+    const done = F.prod[k].n >= P.prod[k][0]; // команда по товару план набрала — личный недобор не красным
+    return `<span style="white-space:nowrap;color:${f<p && !done?"#B3261E":"#6E6168"}">${escapeHtml(n)} ${f}/${p}</span>`; }).join(" · ");
   const totPlan = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+P.prod[p.k][0], 0), totN = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+F.prod[p.k].n, 0), totPub = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+F.prod[p.k].pub, 0);
   const totBud = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+P.prod[p.k][1], 0), totCost = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+F.prod[p.k].cost, 0);
   const isOpen = !!(UI.openDetails||{})["planProductsMicro"];
