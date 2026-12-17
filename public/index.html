@@ -2703,17 +2703,27 @@ function monthPlanProductOf(d){
 }
 const MONTH_PLANS = {"2026-12": {
   // 04.12.2026 (Нина): SOS-стик — 50 интеграций всего, BB-крем — 100 (были перепутаны местами).
+  // 17.12.2026 (Нина): Оксана уволена — её план = факт (12 / 6 / 524 тыс.), остаток (55 интеграций, 39 блогеров, 2,83 млн,
+  //   потолки палетки 4в1, Luminous, SOS, ББ) — Ажар, ей отдали блогеров Оксаны. Vitamin C и Atopyx: недобор всей команды
+  //   (−32 и −35 на 15.12) разделён на всех: каждому +3 видео к тому, что стоит в графике, Надире — +8 и +11.
+  //   Итог команды не меняется: 688 интеграций, 403 блогера, 34,4 млн, Vitamin C 145, Atopyx 133.
   // имя: [выходы, блогеры, бюджет ₸, {товар: [видео, бюджет ₸]}]
-  "Марина":   [91, 47, 4550000, {vitc:[19,950000], pal4:[21,1050000], atopyx:[18,900000], lum:[13,650000], sos:[7,350000], bb:[13,650000]}],
-  "Зарина":   [88, 47, 4400000, {vitc:[19,950000], pal4:[20,1000000], atopyx:[17,850000], lum:[13,650000], sos:[6,300000], bb:[13,650000]}],
-  "Анастасия":[72, 36, 3600000, {vitc:[15,750000], pal4:[17,850000], atopyx:[14,700000], lum:[11,550000], sos:[5,250000], bb:[10,500000]}],
-  "Камила":   [70, 38, 3500000, {vitc:[15,750000], pal4:[17,850000], atopyx:[13,650000], lum:[10,500000], sos:[5,250000], bb:[10,500000]}],
-  "Мадина":   [68, 37, 3400000, {vitc:[14,700000], pal4:[16,800000], atopyx:[13,650000], lum:[10,500000], sos:[5,250000], bb:[10,500000]}],
-  "Сабрина":  [67, 41, 3350000, {vitc:[14,700000], pal4:[15,750000], atopyx:[13,650000], lum:[10,500000], sos:[5,250000], bb:[10,500000]}],
-  "Оксана":   [67, 45, 3350000, {vitc:[14,700000], pal4:[15,750000], atopyx:[13,650000], lum:[10,500000], sos:[5,250000], bb:[10,500000]}],
-  "Надира":   [62, 32, 3100000, {vitc:[13,650000], pal4:[14,700000], atopyx:[12,600000], lum:[9,450000],  sos:[5,250000],  bb:[9,450000]}],
-  "Ажар":     [57, 40, 2850000, {vitc:[12,600000], pal4:[14,700000], atopyx:[11,550000], lum:[8,400000],  sos:[4,200000],  bb:[8,400000]}],
-  "Анеля":    [46, 40, 2300000, {vitc:[10,500000], pal4:[11,550000], atopyx:[9,450000],  lum:[6,300000],  sos:[3,150000],  bb:[7,350000]}] }};
+  "Марина":    [91, 47, 4550000, {vitc:[18,900000], pal4:[21,1050000], atopyx:[15,750000], lum:[13,650000], sos:[7,350000], bb:[13,650000]}],
+  "Зарина":    [88, 47, 4400000, {vitc:[19,950000], pal4:[20,1000000], atopyx:[20,1000000], lum:[13,650000], sos:[6,300000], bb:[13,650000]}],
+  "Анастасия": [72, 36, 3600000, {vitc:[17,850000], pal4:[17,850000], atopyx:[12,600000], lum:[11,550000], sos:[5,250000], bb:[10,500000]}],
+  "Камила":    [70, 38, 3500000, {vitc:[19,950000], pal4:[17,850000], atopyx:[16,800000], lum:[10,500000], sos:[5,250000], bb:[10,500000]}],
+  "Мадина":    [68, 37, 3400000, {vitc:[14,700000], pal4:[16,800000], atopyx:[12,600000], lum:[10,500000], sos:[5,250000], bb:[10,500000]}],
+  "Сабрина":   [67, 41, 3350000, {vitc:[19,950000], pal4:[15,750000], atopyx:[15,750000], lum:[10,500000], sos:[5,250000], bb:[10,500000]}],
+  "Оксана":    [12, 6, 524000, {vitc:[0,0], pal4:[0,0], atopyx:[0,0], lum:[0,0], sos:[1,50000], bb:[2,100000]}],
+  "Надира":    [62, 32, 3100000, {vitc:[12,600000], pal4:[14,700000], atopyx:[16,800000], lum:[9,450000], sos:[5,250000], bb:[9,450000]}],
+  "Ажар":      [112, 79, 5676000, {vitc:[14,700000], pal4:[29,1450000], atopyx:[16,800000], lum:[18,900000], sos:[8,400000], bb:[16,800000]}],
+  "Анеля":     [46, 40, 2300000, {vitc:[13,650000], pal4:[11,550000], atopyx:[11,550000], lum:[6,300000], sos:[3,150000], bb:[7,350000]}] }};
+// 17.12.2026 (Нина): история плана месяца — показывается под планом на дашборде
+const MONTH_PLAN_NOTES = {"2026-12": [
+  "04.12 — план на декабрь: 688 интеграций, 403 блогера, 34,4 млн; товары: Vitamin C 145, палетка 4в1 160, Atopyx 133, Luminous 100, SOS-стик 50, ББ-крем 100.",
+  "Оксана уволена: её план = факт (12 интеграций, 6 блогеров, 524 тыс.), её блогеров и остаток плана (55 интеграций, 39 блогеров, 2,83 млн) взяла Ажар.",
+  "Анеля — в команде Нины (план блогеров 40), Ажар — в команде Саи.",
+  "17.12 — Vitamin C и Atopyx: недобор −32 и −35 разделён на всю команду, каждому +3 видео к графику, Надире +8 и +11. Итог команды прежний."]};
 const monthPlanOf = (month, name)=>{ const t = MONTH_PLANS[month]; return t && t[calNormName(name)] || null; };
 function microPlanTableFor(month){
   const mp = MONTH_PLANS[month];
@@ -2784,6 +2794,15 @@ function microKnownResponsibles(){
 }
 // 11.12.2026: доп. видео рядом с числом интеграций — отдельно, в план не входят
 function microExtraNote(n){ return n ? ` <span style="font-size:11px;font-weight:600;color:#8A6B7A;white-space:nowrap" title="Доп. видео — не считаются в план">+${n} доп.</span>` : ""; }
+// 17.12.2026 (Нина): интеграции (без доп. видео) — на товары плана месяца («наши») и на другие товары
+function microOwnOtherNote(month, names){
+  if(!month || typeof MONTH_PLANS==="undefined" || !MONTH_PLANS[month]) return "";
+  const set = new Set(names.map(calNormName));
+  const deals = (DataManager.state.microInfluencerDeals||[]).filter(d=> set.has(calNormName(d.responsible)) && microDealDate(d).slice(0,7)===month && !/доп/i.test(String(d.coopType||"")));
+  if(!deals.length) return "";
+  const own = deals.filter(d=> monthPlanProductOf(d)), oth = deals.length - own.length;
+  return `<div style="font-size:11px;font-weight:500;color:#8A6B7A;white-space:nowrap;margin-top:2px" title="Наши товары — товары плана месяца (Vitamin C, палетка 4в1, Atopyx, Luminous, SOS-стик, ББ-крем)">наши товары <b style="color:#2B2228">${own.length}</b> · другие <b style="color:#2B2228">${oth}</b></div>`;
+}
 function microResponsibleSummary(month){
   let deals = DataManager.state.microInfluencerDeals;
   if(month) deals = deals.filter(d=> microDealDate(d).slice(0,7)===month);
@@ -2917,7 +2936,12 @@ function microResponsibleTotalUniqueBloggers(month){
 // её личная строка показывается внутри группы первой. Менеджеры не из списка (новые, «Не указан»,
 // ушедшие в прошлых месяцах) остаются отдельными строками, как раньше.
 // С ноября 2026 Анеля — отдельный тимлид, у неё Ажар (06.11.2026). Октябрь и раньше — прежние группы.
+// 17.12.2026 (Нина): с декабря Анеля — в команде Нины, Ажар — в команде Саи (Оксана уволена, её блогеры у Ажар).
 const MICRO_RESPONSIBLE_GROUPS = [
+  {lead:"Нина",      members:["Мадина","Марина","Зарина","Камила","Анеля"]},
+  {lead:"Сая",       members:["Надира","Анастасия","Сабрина","Ажар","Оксана"]},
+];
+const MICRO_RESPONSIBLE_GROUPS_NOV = [
   {lead:"Нина",      members:["Мадина","Марина","Зарина","Камила"]},
   {lead:"Сая",       members:["Надира","Анастасия","Сабрина","Оксана"]},
   {lead:"Анеля",     members:["Ажар"]},
@@ -2926,7 +2950,7 @@ const MICRO_RESPONSIBLE_GROUPS_OCT = [
   {lead:"Нина",      members:["Мадина","Марина","Зарина","Камила"]},
   {lead:"Сая",       members:["Надира","Анеля","Анастасия","Сабрина","Оксана"]},
 ];
-function microGroupsFor(month){ return month && month < MICRO_PLAN_V3_FROM_MONTH ? MICRO_RESPONSIBLE_GROUPS_OCT : MICRO_RESPONSIBLE_GROUPS; }
+function microGroupsFor(month){ return month && month < MICRO_PLAN_V3_FROM_MONTH ? MICRO_RESPONSIBLE_GROUPS_OCT : (month && month < "2026-12" ? MICRO_RESPONSIBLE_GROUPS_NOV : MICRO_RESPONSIBLE_GROUPS); }
 // Общий подсчёт по группе: уникальные блогеры считаются по всей группе (один блогер у двух
 // менеджеров группы — один раз), план — сумма личных планов участниц, остальное — суммы.
 function microResponsibleGroupRows(month, rows){
@@ -3039,7 +3063,7 @@ function tplMicroResponsibleSummary(){
               ${plan ? `${planCell(month,"manager",r.responsible,"bloggers",{auto:microDefaultPlanFor(month, r.responsible)})}<td>${r.planLeft==null?"—":r.planLeft}</td>${progressCell(r.planPct)}` : ""}
               <td>${r.inProgress}</td>
               <td>${r.published}</td>
-              <td>${r.dealsCount}${microExtraNote(r.extraCount)}</td>
+              <td>${r.dealsCount}${microExtraNote(r.extraCount)}${microOwnOtherNote(month, [r.responsible])}</td>
               ${intCols ? `${planCell(month,"manager",r.responsible,"integrations",{auto:microIntPlanDefault(month, r.responsible)})}${progressCell(intPct(r.dealsCount, r.intPlan))}` : ""}
               <td>${fmtNum(r.totalReach)}${noViralNote(r.reachNoViral, r.viralCount)}</td>
             </tr>${expanded ? `<tr${o.indent?' style="background:var(--canvas)"':''}>
@@ -3063,7 +3087,7 @@ function tplMicroResponsibleSummary(){
                 ${plan ? `<td>${g.plan==null?"—":fmtNum(g.plan)}</td><td>${g.planLeft==null?"—":g.planLeft}</td>${progressCell(g.planPct)}` : ""}
                 <td>${g.inProgress}</td>
                 <td>${g.published}</td>
-                <td>${g.dealsCount}${microExtraNote(g.extraCount)}</td>
+                <td>${g.dealsCount}${microExtraNote(g.extraCount)}${microOwnOtherNote(month, g.memberRows.map(r=>r.responsible))}</td>
                 ${intCols ? `<td>${g.intPlan==null?"—":fmtNum(g.intPlan)}</td>${progressCell(intPct(g.dealsCount, g.intPlan))}` : ""}
                 <td>${fmtNum(g.totalReach)}${noViralNote(g.reachNoViral, g.viralCount)}</td>
               </tr>${open ? g.memberRows.map(r=> personRow(r, {indent:true, label: r.responsible===g.lead ? r.responsible+" (лично)" : r.responsible})).join("") : ""}`;
@@ -3096,9 +3120,10 @@ function tplMicroResponsibleSummary(){
             <td>${(()=>{
               const totalDeals = rows.reduce((s,r)=>s+r.dealsCount,0);
               const totalExtra = rows.reduce((s,r)=>s+(r.extraCount||0),0);
-              if(!team) return totalDeals + microExtraNote(totalExtra);
+              const oo = microOwnOtherNote(month, rows.map(r=>r.responsible));
+              if(!team) return totalDeals + microExtraNote(totalExtra) + oo;
               const pct = Math.round(totalDeals/team.integrations*100);
-              return `${totalDeals}${microExtraNote(totalExtra)} <span style="font-weight:400;color:var(--ink-mute)">из</span> ${planCellInlineValue(month,"team","micro","integrations",MICRO_TEAM_PLAN_INTEGRATIONS)} <span style="font-weight:600;color:${pct>=100?'var(--ok)':(pct>=60?'var(--warn)':'var(--bad)')}">${pct}%</span>`;
+              return `${totalDeals}${microExtraNote(totalExtra)} <span style="font-weight:400;color:var(--ink-mute)">из</span> ${planCellInlineValue(month,"team","micro","integrations",MICRO_TEAM_PLAN_INTEGRATIONS)} <span style="font-weight:600;color:${pct>=100?'var(--ok)':(pct>=60?'var(--warn)':'var(--bad)')}">${pct}%</span>${oo}`;
             })()}</td>
             ${intCols ? (()=>{ const p = rows.reduce((s,r)=>s+(r.intPlan||0),0), f = rows.reduce((s,r)=>s+r.dealsCount,0); return `<td>${p?fmtNum(p):"—"}</td>${progressCell(intPct(f, p))}`; })() : ""}
             <td>${fmtNum(rows.reduce((s,r)=>s+r.totalReach,0))}${noViralNote(rows.reduce((s,r)=>s+r.reachNoViral,0), rows.reduce((s,r)=>s+r.viralCount,0))}</td>
@@ -6115,11 +6140,56 @@ function tplPlanProducts(month){
     </details>
   `;
 }
+function tplMicroPlanProductsMonth(month){
+  const names = Object.keys(MONTH_PLANS[month]);
+  const P = monthPlanSum(month, names), F = monthPlanFact(month, names);
+  const set = new Set(names.map(calNormName));
+  const deals = (DataManager.state.microInfluencerDeals||[]).filter(d=> set.has(calNormName(d.responsible)) && String(microDealDate(d)||"").startsWith(month) && !/отмен/i.test(String(d.problemStatus||"")) && !/доп/i.test(String(d.coopType||"")));
+  const oth = deals.filter(d=> !monthPlanProductOf(d)), othPub = oth.filter(d=> microDealPublished(d)).length, othCost = oth.reduce((a,d)=> a+microDealTotalCost(d), 0);
+  // по менеджерам — сколько в графике / план по товару
+  const perMgr = {}; names.forEach(n=>{ perMgr[n] = {P: monthPlanSum(month,[n]), F: monthPlanFact(month,[n])}; });
+  const pct = (f, p)=> p ? Math.round(f/p*100) : null;
+  const pcell = (f, p)=>{ const v = pct(f, p); return `<td style="white-space:nowrap;font-weight:700;color:${v==null?"var(--ink-mute)":v>100?"#C0392B":v>=90?"var(--ok)":v>=60?"var(--warn)":"var(--bad)"}">${v==null?"—":v+"%"}${v>100?` <span style="font-weight:600;font-size:11px">сверх</span>`:""}</td>`; };
+  const mgrLine = k=> names.filter(n=> perMgr[n].P.prod[k][0] || perMgr[n].F.prod[k].n).map(n=>{ const f = perMgr[n].F.prod[k].n, p = perMgr[n].P.prod[k][0];
+    return `<span style="white-space:nowrap;color:${f<p?"#B3261E":"#6E6168"}">${escapeHtml(n)} ${f}/${p}</span>`; }).join(" · ");
+  const totPlan = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+P.prod[p.k][0], 0), totN = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+F.prod[p.k].n, 0), totPub = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+F.prod[p.k].pub, 0);
+  const totBud = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+P.prod[p.k][1], 0), totCost = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+F.prod[p.k].cost, 0);
+  const isOpen = !!(UI.openDetails||{})["planProductsMicro"];
+  return `
+    <details class="panel plan-products-details" data-remember="planProductsMicro" ${isOpen?'open':''} ontoggle="(UI.openDetails=UI.openDetails||{})['planProductsMicro']=this.open">
+      <summary class="panel-title" style="cursor:pointer">
+        ▸ 🎯 План по товарам (микро) · ${escapeHtml(monthLabel(month))}
+        <span style="font-weight:400;color:var(--ink-mute);font-size:11.5px">наши товары ${totN} из ${totPlan} видео · другие товары ${oth.length} — нажмите, чтобы развернуть или свернуть</span>
+      </summary>
+      <div class="login-hint" style="margin-bottom:10px">
+        План — из плана месяца команды (${names.length} менеджеров). В графике — интеграции месяца без доп. видео; вышло — уже опубликованные.
+        Бюджет — купленное в этом месяце; переносы прошлого месяца — отдельно. Под товаром — у кого сколько в графике / план (красным — недобор).
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Товар</th><th>План видео</th><th>В графике</th><th>Вышло</th><th>Выполнение</th><th>Добрать</th><th>План бюджета</th><th>Бюджет факт</th></tr></thead>
+        <tbody>
+          ${MONTH_PLAN_PRODUCTS.map(p=>{ const pl = P.prod[p.k], f = F.prod[p.k];
+            return `<tr>
+              <td><b>${escapeHtml(p.t)}</b><br><span style="font-size:11px;line-height:1.6">${mgrLine(p.k)}</span></td>
+              <td>${pl[0]}</td><td><b>${f.n}</b></td><td>${f.pub}</td>${pcell(f.n, pl[0])}
+              <td style="font-weight:700;color:${f.n<pl[0]?"#B3261E":"var(--ink-mute)"}">${f.n<pl[0] ? pl[0]-f.n : "—"}</td>
+              <td>${fmtNum(pl[1])} ₸</td>
+              <td>${fmtNum(f.cost)} ₸${f.carry?`<br><span style="color:var(--ink-mute);font-size:11px">+ переносы ${fmtNum(f.carry)} ₸</span>`:""}</td>
+            </tr>`; }).join("")}
+          <tr style="font-weight:700;border-top:2px solid var(--line-2)"><td>Итого наши товары</td><td>${totPlan}</td><td>${totN}</td><td>${totPub}</td>${pcell(totN, totPlan)}<td>${Math.max(0, totPlan-totN) || "—"}</td><td>${fmtNum(totBud)} ₸</td><td>${fmtNum(totCost)} ₸</td></tr>
+          <tr><td>Другие товары<br><span style="font-size:11px;color:var(--ink-mute)">не из плана месяца</span></td><td>—</td><td><b>${oth.length}</b></td><td>${othPub}</td><td>—</td><td>—</td><td>—</td><td>${fmtNum(othCost)} ₸</td></tr>
+        </tbody>
+      </table></div>
+    </details>
+  `;
+}
 function tplMicroPlanProducts(month){
   if(!month) return `
     <div class="panel"><div class="panel-title">🎯 План по товарам (микро)</div>
       <div class="login-hint">Выберите месяц вверху страницы — план ставится на конкретный месяц.</div>
     </div>`;
+  // 17.12.2026 (Нина): месяц с планом команды (MONTH_PLANS) — таблица по товарам плана + «другие товары»
+  if(typeof MONTH_PLANS!=="undefined" && MONTH_PLANS[month]) return tplMicroPlanProductsMonth(month);
   const rows = microPlanProductRows(month);
   const planInt = rows.reduce((a,r)=>a+planValue(month,"product",r.barcode,"integrations"),0);
   const factInt = rows.reduce((a,r)=>a+r.integrations,0);
@@ -10712,7 +10782,7 @@ function mpTile(label, big, of, sub, dark, light, plan, o){
       ${plan < mx ? `<div style="position:absolute;top:0;bottom:0;left:${w(plan)}%;width:2px;background:#6E1640"></div>` : ""}
       ${o.tick ? `<div style="position:absolute;top:0;bottom:0;left:${w(o.tick)}%;width:2px;background:#6E1640"></div>` : ""}
       ${o.today!=null ? `<div style="position:absolute;top:0;bottom:0;left:${(Math.min(100,o.today)*plan/mx).toFixed(1)}%;border-left:2px dashed #2B2228;opacity:.4"></div>` : ""}</div>
-    <div class="mut" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${sub}</div></div>`;
+    <div class="mut" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${sub}</div>${o.sub2 ? `<div class="mut" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(String(o.sub2).replace(/<[^>]+>/g,""))}">${o.sub2}</div>` : ""}</div>`;
 }
 function monthPlanPanelHtml(month, names, title){
   const P = monthPlanSum(month, names); if(!P.out) return "";
@@ -10726,13 +10796,17 @@ function monthPlanPanelHtml(month, names, title){
     ${mpTile("Бюджет " + bName.slice(0,3) + ".", mpShort(F.cost), "из " + mpShort(P.bud), `свободно ${mpShort(Math.max(0,P.bud-F.cost))}${F.partN ? ` · в т.ч. набор ${mpShort(F.partCost)}` : ""}${F.carryN ? ` · переносы ${mpShort(F.carryCost)} — бюджет ${cName}` : ""}`, F.costPub, F.cost, P.bud, {limit:true, title: F.carryN ? `Бюджет ${bName}: интеграции, заведённые с ${bStartTxt}. Ещё ${F.carryN} интеграций на ${mpShort(F.carryCost)} заведены раньше (бюджет ${cName}) — они выходят в этом месяце и считаются в видео и блогерах, но в лимит денег не входят.` : ""})}
     ${mpTile("Вклад в продажи", mpShort(F.contrib), "цель " + mpShort(P.bud*2), `ROAS ${roas!=null?roas.toFixed(1).replace(".",","):"—"} · цель 2–3`, F.contrib, F.contrib, P.bud*3, {tick:P.bud*2})}${F.barBl ? `<div style="border:1px dashed #E7A9C4;border-radius:14px;padding:10px 12px;background:#fff"><div style="font-size:11px;font-weight:800;letter-spacing:.04em;color:#6E6168;text-transform:uppercase">Блогеры за товар</div><div style="font-size:22px;font-weight:800;color:#2B2228;margin-top:2px">${F.barBl}</div><div class="mut" style="font-size:11.5px">вышли ${F.barBlPub} · не входят в план блогеров</div></div>` : ""}${F.extraN ? `<div style="border:1px dashed #E7A9C4;border-radius:14px;padding:10px 12px;background:#fff"><div style="font-size:11px;font-weight:800;letter-spacing:.04em;color:#6E6168;text-transform:uppercase">Доп. видео</div><div style="font-size:22px;font-weight:800;color:#2B2228;margin-top:2px">${F.extraN}</div><div class="mut" style="font-size:11.5px">вышло ${F.extraPub} · не входят в план видео, блогеров и товаров</div></div>` : ""}</div>`;
   const prods = `<div style="display:grid;grid-template-columns:repeat(${title?3:6},minmax(0,1fr));gap:8px">${MONTH_PLAN_PRODUCTS.map(p=>{ const pl = P.prod[p.k], f = F.prod[p.k];
-    return mpTile(p.t, f.n, "из " + pl[0] + " видео", `${mpShort(f.cost)} из ${mpShort(pl[1])}${f.carry ? " · +" + mpShort(f.carry) + " " + cName.slice(0,4) + "." : ""}`, f.pub, f.n, pl[0], {limit:true, small:true}); }).join("")}</div>`;
+    // 17.12.2026 (Нина): под товаром — бюджет отдельной строкой, ниже — вышло / добрать и переносы
+    return mpTile(p.t, f.n, "из " + pl[0] + " видео", `бюджет <b style="color:#2B2228">${mpShort(f.cost)}</b> из ${mpShort(pl[1])}`, f.pub, f.n, pl[0], {limit:true, small:true,
+      sub2: `вышло ${f.pub} · ${f.n<pl[0] ? "добрать " + (pl[0]-f.n) : f.n>pl[0] ? "сверх на " + (f.n-pl[0]) : "план набран"}${f.carry ? " · переносы +" + mpShort(f.carry) : ""}`}); }).join("")}</div>`;
   const legend = `<span class="mut" style="font-size:11.5px"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#D6337E;vertical-align:-1px"></span> вышло · <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#F3C7D7;vertical-align:-1px"></span> в графике · пунктир — сегодня (${td}% месяца)</span>`;
   const pcfg = (MONTH_BUDGET_START[month]||{}).part;
   const carryNote = (F.carryN || F.partN) ? `<div style="margin-top:8px;padding:7px 10px;border-radius:10px;background:#F4F8FF;border:1px solid #DCE6F7;font-size:12px;color:#2B3A55;line-height:1.55">
     Бюджет ${mG[Number(month.slice(5))-1]} <b>${mpShort(F.cost)}</b> из ${mpShort(P.bud)} — всё, что куплено с ${bStartTxt} и выходит в этом месяце${F.partN && pcfg ? `, в т.ч. ${escapeHtml(pcfg.t)}: <b>${mpShort(F.partCost)}</b> <span class="mut">(${F.partN} инт.)</span>` : ""}.
     ${F.carryN ? `<br>↪ Переносы: <b>${F.carryN}</b> интеграций на <b>${mpShort(F.carryCost)}</b> куплены до ${bStartTxt} — это бюджет ${cName}, в лимит не входят. Видео и блогеры у них считаются в план ${mG[Number(month.slice(5))-1]}.` : ""}</div>` : "";
-  const body = `${main}${carryNote}<div style="font-size:12px;font-weight:700;color:#6E6168;margin:12px 0 6px">Товары — максимум видео и денег на товар</div>${prods}`;
+  const notes = (typeof MONTH_PLAN_NOTES!=="undefined" && MONTH_PLAN_NOTES[month]) || [];
+  const notesHtml = notes.length ? `<details style="margin-top:8px;font-size:12px;color:#4A3F45"><summary style="cursor:pointer;font-weight:700;color:#6E1640">История плана (${notes.length})</summary><ul style="margin:6px 0 0 18px;padding:0;line-height:1.55">${notes.map(t=>`<li>${escapeHtml(t)}</li>`).join("")}</ul></details>` : "";
+  const body = `${main}${carryNote}${notesHtml}<div style="font-size:12px;font-weight:700;color:#6E6168;margin:12px 0 6px">Товары — максимум видео и денег на товар</div>${prods}`;
   if(!title) return `<div style="margin-bottom:6px">${legend}</div>${body}`;
   const open = UI.mpOpen !== false;
   return `<div class="panel" style="margin:0">
@@ -13182,7 +13256,7 @@ function tplAccounts(){
         <button class="btn btn-sm acc-inv" data-l="${escapeHtml(a.login)}">${a.hasPassword?"или ссылка для смены":"или ссылка"}</button> <button class="btn btn-sm acc-dis" data-l="${escapeHtml(a.login)}" data-d="${a.disabled?"0":"1"}">${a.disabled?"Включить":"Отключить"}</button>
       ${ACC.links[a.login]?`<div style="margin-top:6px;display:flex;gap:6px;justify-content:flex-end"><input readonly value="${escapeHtml(ACC.links[a.login])}" style="width:300px;font-size:11.5px" onclick="this.select()"><button class="btn btn-sm acc-copy" data-l="${escapeHtml(a.login)}">Копировать</button></div>`:""}</td></tr>`).join("")}
     </tbody></table>
-    <div class="mut" style="font-size:12px;padding:12px 16px">Нина и Сая входят по своим логинам, как раньше. Тимлиды: Нина — Мадина, Марина, Зарина, Камила; Сая — Надира, Анастасия, Сабрина, Оксана; Анеля — Ажар.</div></div>`;
+    <div class="mut" style="font-size:12px;padding:12px 16px">Нина и Сая входят по своим логинам, как раньше. Тимлиды: Нина — Мадина, Марина, Зарина, Камила, Анеля; Сая — Надира, Анастасия, Сабрина, Ажар.</div></div>`;
 }
 function wireAccounts(){
   { const c = document.getElementById("gate-copy"); if(c) c.onclick = async ()=>{ try{ await navigator.clipboard.writeText(ACC.gate.link); toast("Секретная ссылка скопирована — отправьте сотрудникам лично"); }catch(e){ prompt("Скопируйте ссылку:", ACC.gate.link); } };
