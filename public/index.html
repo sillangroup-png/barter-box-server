@@ -2707,10 +2707,11 @@ const MONTH_PLANS = {"2026-12": {
   //   в графике на 17.12 + добрать. По декору команда план набрала, поэтому кому не хватает видео до плана интеграций
   //   (Марина −6, Мадина −6, Зарина −5, Анастасия −2, Надира −14) добирают Vitamin C и Atopyx (Atopyx → набор PDRN).
   //   Остальное — тем, у кого много нецелевых (Сабрина, Ажар), Камиле и Анеле немного. Итог команды: 145 и 133.
+  //   Марина добирает 1 ББ-крем (целевой у неё), поэтому Atopyx у неё 2, у Анастасии +1.
   // имя: [выходы, блогеры, бюджет ₸, {товар: [видео, бюджет ₸]}]
-  "Марина":    [91, 47, 4550000, {vitc:[18,900000], pal4:[21,1050000], atopyx:[16,800000], lum:[13,650000], sos:[7,350000], bb:[13,650000]}],
+  "Марина":    [91, 47, 4550000, {vitc:[18,900000], pal4:[21,1050000], atopyx:[15,750000], lum:[13,650000], sos:[7,350000], bb:[13,650000]}],
   "Зарина":    [88, 47, 4400000, {vitc:[19,950000], pal4:[20,1000000], atopyx:[19,950000], lum:[13,650000], sos:[6,300000], bb:[13,650000]}],
-  "Анастасия": [72, 36, 3600000, {vitc:[18,900000], pal4:[17,850000], atopyx:[14,700000], lum:[11,550000], sos:[5,250000], bb:[10,500000]}],
+  "Анастасия": [72, 36, 3600000, {vitc:[18,900000], pal4:[17,850000], atopyx:[15,750000], lum:[11,550000], sos:[5,250000], bb:[10,500000]}],
   "Камила":    [70, 38, 3500000, {vitc:[18,900000], pal4:[17,850000], atopyx:[14,700000], lum:[10,500000], sos:[5,250000], bb:[10,500000]}],
   "Мадина":    [68, 37, 3400000, {vitc:[14,700000], pal4:[16,800000], atopyx:[12,600000], lum:[10,500000], sos:[5,250000], bb:[10,500000]}],
   "Сабрина":   [67, 41, 3350000, {vitc:[19,950000], pal4:[15,750000], atopyx:[17,850000], lum:[10,500000], sos:[5,250000], bb:[10,500000]}],
@@ -2718,11 +2719,14 @@ const MONTH_PLANS = {"2026-12": {
   "Надира":    [62, 32, 3100000, {vitc:[13,650000], pal4:[14,700000], atopyx:[13,650000], lum:[9,450000], sos:[5,250000], bb:[9,450000]}],
   "Ажар":      [57, 40, 2850000, {vitc:[14,700000], pal4:[14,700000], atopyx:[17,850000], lum:[8,400000], sos:[4,200000], bb:[8,400000]}],
   "Анеля":     [46, 40, 2300000, {vitc:[12,600000], pal4:[11,550000], atopyx:[11,550000], lum:[6,300000], sos:[3,150000], bb:[7,350000]}] }};
+// 17.12.2026 (Нина): кому товар всё равно добирать, хоть команда его и набрала
+const MONTH_PLAN_KEEP = {"2026-12": {"Марина": ["bb"]}};
+const mpKeep = (month, name, k)=> !!(((MONTH_PLAN_KEEP[month]||{})[name]||[]).includes(k));
 // 17.12.2026 (Нина): история плана месяца — показывается под планом на дашборде
 const MONTH_PLAN_NOTES = {"2026-12": [
   "04.12 — план на декабрь: 688 интеграций, 403 блогера, 34,4 млн; товары: Vitamin C 145, палетка 4в1 160, Atopyx 133, Luminous 100, SOS-стик 50, ББ-крем 100.",
   "Оксана уволена, её блогеров передали Ажар; Анеле план по блогерам поднят до 40. Анеля — в команде Нины, Ажар — в команде Саи.",
-  "17.12 — Vitamin C и Atopyx (недобор 29 и 34): по декору команда план набрала, поэтому недостающие до плана интеграций видео добираются Vitamin C и Atopyx (Atopyx заменяем на набор PDRN). Марина 3+3, Мадина 3+3, Зарина 3+2, Камила 2+1, Анастасия 4+5, Надира 9+8, Сабрина 3+5, Ажар 1+5, Анеля 1+2. Итог команды прежний: Vitamin C 145, Atopyx 133."]};
+  "17.12 — Vitamin C и Atopyx (недобор 29 и 34): по декору команда план набрала, поэтому недостающие до плана интеграций видео добираются Vitamin C и Atopyx (Atopyx заменяем на набор PDRN). Марина 3+2 и 1 ББ-крем, Мадина 3+3, Зарина 3+2, Камила 2+1, Анастасия 4+6, Надира 9+8, Сабрина 3+5, Ажар 1+5, Анеля 1+2. Итог команды прежний: Vitamin C 145, Atopyx 133."]};
 const monthPlanOf = (month, name)=>{ const t = MONTH_PLANS[month]; return t && t[calNormName(name)] || null; };
 function microPlanTableFor(month){
   const mp = MONTH_PLANS[month];
@@ -5001,7 +5005,7 @@ function dashMonthPlanHtml(M, mgr){
       ${cell(F.contrib, F.contrib, P.bud*2, `<b>${mpShort(F.contrib)}</b> · ROAS ${roas!=null?roas.toFixed(1).replace(".",","):"—"}`)}
       ${MONTH_PLAN_PRODUCTS.map(p=>{ const pl = P.prod[p.k], f = F.prod[p.k];
         // 17.12.2026 (Нина): у менеджера меньше плана, но команда по товару план уже набрала — добирать не нужно
-        if(!bold && f.n < pl[0] && teamProdDone(p.k)) return cell(f.pub, f.n, f.n, `${f.n}/${pl[0]}`, false, `<span title="По команде ${escapeHtml(p.t)} уже ${TF.prod[p.k].n} из ${TP.prod[p.k][0]} — этому менеджеру добирать не нужно">команда набрала —<br>не добирать</span>`);
+        if(!bold && f.n < pl[0] && teamProdDone(p.k) && !(ns.length===1 && mpKeep(M, ns[0], p.k))) return cell(f.pub, f.n, f.n, `${f.n}/${pl[0]}`, false, `<span title="По команде ${escapeHtml(p.t)} уже ${TF.prod[p.k].n} из ${TP.prod[p.k][0]} — этому менеджеру добирать не нужно">команда набрала —<br>не добирать</span>`);
         return cell(f.pub, f.n, pl[0], `${f.n}/${pl[0]}`, true); }).join("")}</tr>`; };
   const open = UI.mpDashOpen !== false;
   return `<div style="margin:6px 0 12px;border:1px solid #F1E1E8;border-radius:12px;padding:10px 12px;background:#fff">
@@ -6155,7 +6159,7 @@ function tplMicroPlanProductsMonth(month){
   const pct = (f, p)=> p ? Math.round(f/p*100) : null;
   const pcell = (f, p)=>{ const v = pct(f, p); return `<td style="white-space:nowrap;font-weight:700;color:${v==null?"var(--ink-mute)":v>100?"#C0392B":v>=90?"var(--ok)":v>=60?"var(--warn)":"var(--bad)"}">${v==null?"—":v+"%"}${v>100?` <span style="font-weight:600;font-size:11px">сверх</span>`:""}</td>`; };
   const mgrLine = k=> names.filter(n=> perMgr[n].P.prod[k][0] || perMgr[n].F.prod[k].n).map(n=>{ const f = perMgr[n].F.prod[k].n, p = perMgr[n].P.prod[k][0];
-    const done = F.prod[k].n >= P.prod[k][0]; // команда по товару план набрала — личный недобор не красным
+    const done = F.prod[k].n >= P.prod[k][0] && !mpKeep(month, n, k); // команда по товару план набрала — личный недобор не красным
     return `<span style="white-space:nowrap;color:${f<p && !done?"#B3261E":"#6E6168"}">${escapeHtml(n)} ${f}/${p}</span>`; }).join(" · ");
   const totPlan = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+P.prod[p.k][0], 0), totN = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+F.prod[p.k].n, 0), totPub = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+F.prod[p.k].pub, 0);
   const totBud = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+P.prod[p.k][1], 0), totCost = MONTH_PLAN_PRODUCTS.reduce((a,p)=> a+F.prod[p.k].cost, 0);
@@ -10805,7 +10809,7 @@ function monthPlanPanelHtml(month, names, title){
   const prods = `<div style="display:grid;grid-template-columns:repeat(${title?3:6},minmax(0,1fr));gap:8px">${MONTH_PLAN_PRODUCTS.map(p=>{ const pl = P.prod[p.k], f = F.prod[p.k];
     // 17.12.2026 (Нина): под товаром — бюджет отдельной строкой, ниже — вышло / добрать и переносы
     // 17.12.2026 (Нина): на рабочем столе — если команда по товару план набрала, менеджеру добирать не нужно
-    const teamDone = !isTeam && TFall && TFall.prod[p.k].n >= TPall.prod[p.k][0];
+    const teamDone = !isTeam && TFall && TFall.prod[p.k].n >= TPall.prod[p.k][0] && !(names.length===1 && mpKeep(month, names[0], p.k));
     const left = f.n<pl[0] ? (teamDone ? `<b style="color:#2E7D32">команда набрала — не добирать</b>` : "добрать " + (pl[0]-f.n)) : f.n>pl[0] ? "сверх на " + (f.n-pl[0]) : "план набран";
     return mpTile(p.t, f.n, "из " + pl[0] + " видео", `бюджет <b style="color:#2B2228">${mpShort(f.cost)}</b> из ${mpShort(pl[1])}`, f.pub, f.n, teamDone && f.n<pl[0] ? f.n : pl[0], {limit:true, small:true,
       sub2: `вышло ${f.pub} · ${left}${f.carry ? " · переносы +" + mpShort(f.carry) : ""}`}); }).join("")}</div>`;
