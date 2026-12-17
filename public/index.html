@@ -2692,9 +2692,11 @@ const MONTH_PLAN_PRODUCTS = [
   {k:"lum", t:"Luminous", bc:["4620400207302","4620400210081"], re:/luminous|люминус|палетк[а-я]* теней/i},
   {k:"sos", t:"SOS-стик", bc:["4620400208330"], re:/s\.?o\.?s|сухой кожи|сухих участков/i},
   {k:"bb", t:"ББ-крем", bc:["4620400203571","4620400203588"], re:/(^|[^a-zа-яё])(bb|бб|вв)([^a-zа-яё]|$)|invisible skin/i},
-  // 17.12.2026 (Нина): набор PDRN — вместо недостающих видео Atopyx. В план идут только интеграции, заведённые
-  // с 17.12; заведённые раньше PDRN декабря остаются «другими товарами».
-  {k:"pdrn", t:"PDRN (вместо Atopyx)", bc:["2000000041933","2000000043647"], re:/pdrn|пдрн/i, from:"2026-12-17"}];
+  // 17.12.2026 (Нина): набор PDRN — вместо недостающих видео Atopyx. В план идут интеграции с выходом 17.12 и позже —
+  // новые и переведённые на PDRN с других товаров. Кроме 6 интеграций, которые уже стояли на PDRN к утру 17.12 (снимок
+  // базы 17.12 00:03): они остаются «другими товарами», 34 — сверх них.
+  {k:"pdrn", t:"PDRN (вместо Atopyx)", bc:["2000000041933","2000000043647"], re:/pdrn|пдрн/i, from:"2026-12-17",
+    except:["2530","2531","2598","2744","2941","2943"]}];
 // 04.12.2026: товар вписан словами («бб крем 02», «палетка 4в1») — сами ставим ШК, себестоимость подтянется по ШК.
 function skuGuessByText(t){ t = String(t||""); if(!t.trim()) return null;
   if(/(^|[^a-zа-яё])(bb|бб|вв)([^a-zа-яё]|$)|invisible skin/i.test(t)) return /(^|\D)0?2(\D|$)/.test(t.replace(/\d+\s*мл/ig,"")) ? {code:"4620400203588", name:"BB-крем Invisible Skin, 02 (ББ / ВВ крем)"} : {code:"4620400203571", name:"BB-крем Invisible Skin, 01 (ББ / ВВ крем)"};
@@ -2702,7 +2704,7 @@ function skuGuessByText(t){ t = String(t||""); if(!t.trim()) return null;
   return null; }
 function monthPlanProductOf(d){
   const codes = String(d.barcode||"").split(/[\s,;]+/).filter(Boolean);
-  const ok = p=> !p.from || String(d.createdAt||"") >= p.from; // 17.12.2026 (Нина): только заведённые с этой даты
+  const ok = p=> !p.from || (String(microDealDate(d)||"") >= p.from && !(p.except||[]).includes(String(d.id))); // 17.12.2026 (Нина): выход с этой даты, кроме тех, что уже были на этот товар
   const prods = MONTH_PLAN_PRODUCTS.filter(ok);
   return prods.find(p=> codes.some(c=> p.bc.includes(c))) || prods.find(p=> p.re.test(String(d.product||""))) || null;
 }
