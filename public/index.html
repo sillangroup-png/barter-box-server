@@ -392,7 +392,7 @@ a{color:#D6337E;text-decoration:none}a:hover{color:#B0215F}
 select.pv-st{width:auto;max-width:210px;height:24px}
 
 /* 23.11.2026: кнопки выгрузки — только Нина и Сая */
-body.no-export [id^="export-"][id$="-btn"]:not(#export-micro-csv-btn):not(#export-deal-csv-btn){display:none !important}
+body.no-export [id^="export-"][id$="-btn"]:not(#export-micro-csv-btn):not(#export-deal-csv-btn):not(#export-logist-btn):not(#export-logist-pdf-btn){display:none !important}
 </style>
 </head>
 <body>
@@ -834,7 +834,7 @@ function driveFolderIcon(d){
 }
 function toast(msg, isError){
   // 23.11.2026: у менеджеров без права выгрузки не показываем «выгружено» поверх «Выгрузка доступна только Нине и Сае».
-  if(!isError && !UI.canExport && /выгружен/i.test(String(msg||"")) && !/^Таблица выгружена$/.test(String(msg||""))) return;
+  if(!isError && !UI.canExport && /выгружен/i.test(String(msg||"")) && !/доставок/.test(String(msg||"")) && !/^Таблица выгружена$/.test(String(msg||""))) return;
   const t = document.getElementById("toast");
   t.textContent = msg;
   t.classList.toggle("error", !!isError);
@@ -1095,7 +1095,7 @@ function wireInlineEdit(container, onSave){
 }
 // Выгрузки (CSV/Excel) — только у Нины и Саи (флаг приходит с сервера из подписанной сессии).
 // Пустые шаблоны для импорта качать может любой.
-function exportAllowed(filename){ return !!UI.canExport || /template/i.test(String(filename||"")) || /^barter-box-(micro-influencers|influencer-deals)-export/.test(String(filename||"")); } // 23.11.2026: таблицы интеграций — менеджеры тоже (свои строки)
+function exportAllowed(filename){ return !!UI.canExport || /template|dostavki-dlya-logista/i.test(String(filename||"")) || /^barter-box-(micro-influencers|influencer-deals)-export/.test(String(filename||"")); } // 23.11.2026: таблицы интеграций — менеджеры тоже (свои строки)
 const exportMine = d=> true; // 23.11.2026 (Нина): менеджеры выгружают все интеграции, но без ИИН
 function downloadFile(filename, content, mime){
   if(!exportAllowed(filename)){ toast("Выгрузка доступна только Нине и Сае", true); return; }
@@ -5556,8 +5556,8 @@ function tplDeliveries(){
           <button class="btn btn-ghost btn-sm" id="import-csv-btn">Импорт CSV</button>
           <input type="file" id="import-csv-input" accept=".csv" class="hide">
           <button class="btn btn-ghost btn-sm" id="export-csv-btn">Экспорт отчёта</button>
-          <button class="btn btn-ghost btn-sm" id="export-logist-btn" title="Только блогер, адрес и телефон — по текущим фильтрам (например, проект + «Назначена водителю»)">📋 Для логиста (Excel)</button>
-          <button class="btn btn-ghost btn-sm" id="export-logist-pdf-btn" title="То же самое в PDF: откроется окно печати — выберите «Сохранить как PDF»">📄 Для логиста (PDF)</button>
+          <button class="btn btn-ghost btn-sm" id="export-logist-btn" title="Блогер, адрес, телефон. Если отмечены галочки — только отмеченные, иначе все по текущим фильтрам (проект, статус, водитель, город, даты)">📋 Для логиста (Excel)</button>
+          <button class="btn btn-ghost btn-sm" id="export-logist-pdf-btn" title="Сразу скачивается PDF. Если отмечены галочки — только отмеченные, иначе все по текущим фильтрам">📄 Для логиста (PDF)</button>
           ${f.driver && f.driver!=="__none__" ? `<button class="btn btn-ghost btn-sm" id="build-route-btn">🗺️ Построить маршрут</button>` : ""}
           <button class="btn btn-primary btn-sm" id="new-delivery-btn">+ Доставка вручную</button>
         </div>
@@ -11179,8 +11179,15 @@ function tzPdfLibs(){ if(window.__tzLibsP) return window.__tzLibsP;
     .then(()=> ({ h2c: window.html2canvas, JsPDF: window.jspdf.jsPDF })).catch(e=>{ window.__tzLibsP = null; throw e; });
   return window.__tzLibsP; }
 // 10.12.2026 (Нина): доставки — PDF-таблица (альбомный A4), по 12 строк на лист
-async function dlvPdf(url, fname){
-  const data = await apiFetch(url); const rows = (data && data.rows) || []; if(rows.length < 2) throw new Error("Нет заявок для выгрузки");
+// 18.12.2026: отмеченные галочками доставки (если есть), иначе все по фильтрам.
+function logistRows(){
+  const all = filteredDeliveries(), sel = UI.selectedOrderIds;
+  if(sel && sel.size){ const picked = DataManager.state.orders.filter(o=> sel.has(o.id) || sel.has(String(o.id))); if(picked.length) return picked; }
+  return all;
+}
+async function dlvPdf(url, fname){ return dlvPdfData(await apiFetch(url), fname); }
+async function dlvPdfData(data, fname){
+  const rows = (data && data.rows) || []; if(rows.length < 2) throw new Error("Нет заявок для выгрузки");
   const { h2c, JsPDF } = await tzPdfLibs();
   const head = rows[0], body = rows.slice(1), PER = 12, pages = [];
   for(let i=0;i<body.length;i+=PER) pages.push(body.slice(i, i+PER));
@@ -12206,8 +12213,8 @@ function wireDeskTab(){
 
     const exportLogist = document.getElementById("export-logist-btn");
     if(exportLogist) exportLogist.onclick = ()=>{
-      // Для логиста: только блогер, адрес, телефон — те доставки, что сейчас видны по фильтрам.
-      const rows = filteredDeliveries();
+      // Для логиста: только блогер, адрес, телефон — отмеченные галочками, иначе все по фильтрам.
+      const rows = logistRows();
       if(!rows.length){ toast("Нет доставок по выбранным фильтрам", true); return; }
       const lines = [["Блогер","Адрес","Телефон"].map(csvEscape).join(",")]
         .concat(rows.map(o=>[o.blogger||"", o.address||"", o.phone||""].map(csvEscape).join(",")));
@@ -12216,16 +12223,19 @@ function wireDeskTab(){
       toast(`Выгружено ${rows.length} доставок`);
     };
     const exportLogistPdf = document.getElementById("export-logist-pdf-btn");
-    if(exportLogistPdf) exportLogistPdf.onclick = ()=>{
-      const rows = filteredDeliveries();
+    // 18.12.2026 (Нина): PDF скачивается сразу (без окна печати), доступно и логисту.
+    if(exportLogistPdf) exportLogistPdf.onclick = ()=> withBusy(exportLogistPdf, async ()=>{
+      const rows = logistRows();
       if(!rows.length){ toast("Нет доставок по выбранным фильтрам", true); return; }
-      const html = logistPrintHtml(rows);
-      const w = window.open("", "_blank");
-      if(!w){ toast("Браузер заблокировал окно — разрешите всплывающие окна для этого сайта", true); return; }
-      w.document.open(); w.document.write(html); w.document.close();
-      w.focus();
-      setTimeout(()=>{ try{ w.print(); }catch(e){} }, 300);
-    };
+      const f = UI.filters, parts = [];
+      if(f.campaign){ const c = DataManager.state.campaigns.find(c=>String(c.id)===String(f.campaign)); if(c) parts.push(c.name); }
+      if(f.status && STATUS_META[f.status]) parts.push(STATUS_META[f.status].label.replace(/^[^А-Яа-яA-Za-z]+/,""));
+      if(f.city) parts.push(f.city);
+      const data = { title: "Для логиста" + (parts.length ? " · " + parts.join(" · ") : ""),
+        rows: [["№","Блогер","Телефон","Город","Адрес","Бокс"]].concat(rows.map((o,i)=>[i+1, o.blogger||"", o.phone||"", o.city||"", o.address||"", o.box||""])) };
+      try{ await dlvPdfData(data, "dlya-logista-" + new Date().toISOString().slice(0,10)); toast(`PDF: ${rows.length} доставок`); }
+      catch(e){ toast(e.message, true); }
+    });
     document.getElementById("export-csv-btn").onclick = ()=>{
       const header = ["ID","Блогер","Подписчики","Город","Адрес","Телефон","Бокс","Водитель","Статус","Дата","Закрытие","Bitrix","Комментарий водителя"];
       const lines = [header.map(csvEscape).join(",")];
