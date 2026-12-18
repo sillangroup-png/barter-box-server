@@ -3684,24 +3684,17 @@ const STAFF_GROUPS = [["Менеджеры",["Камила","Зарина","Ма
         <label>Пароль</label>
         <input type="password" id="staff-password-input" autocomplete="current-password">
       </div>
-      <div class="field" style="text-align:left">
-        <label>Ваше имя</label>
-        <select id="staff-actor-input"><option value="">— выберите —</option>${STAFF_GROUPS.map(([g,names])=>`<optgroup label="${g}">${names.map(n=>`<option value="${escapeHtml(n)}"${n===UI.actorName?" selected":""}>${escapeHtml(n)}</option>`).join("")}</optgroup>`).join("")}</select>
-        <div class="login-hint" style="text-align:left;margin-top:4px">Общий логин и пароль логистов — выберите своё имя. Личный логин тоже подходит.</div>
-      </div>
+      <div class="login-hint" style="text-align:left;margin-top:4px">Личный логин или общий логин логиста — имя выбирать не нужно.</div>
       <button class="btn btn-primary" id="staff-login-btn" style="width:100%;justify-content:center">Войти</button>
     `;
-    // 27.11.2026: маркетологи входят только по личному логину — имя выбирать не нужно
-    if(role==="marketer"){ const f = document.getElementById("staff-actor-input").closest(".field"); if(f) f.style.display = "none"; }
     const submit = async ()=>{
       const login = document.getElementById("staff-login-input").value.trim();
       const password = document.getElementById("staff-password-input").value;
       if(!login || !password){ toast("Введите логин и пароль", true); return; }
-      const actor = role==="marketer" ? "" : document.getElementById("staff-actor-input").value.trim();
+      const actor = ""; // 18.12.2026: общий вход с выбором имени убран
       const btn = document.getElementById("staff-login-btn");
       try{
         const data = await withBusy(btn, ()=> Api.login(role, login, password, actor));
-        if(!data.name && !actor){ toast("Выберите ваше имя", true); return; }
         saveActor(data.name || actor);
         UI.role = data.role || role; UI.authToken = data.token; UI.readOnly = !!data.readOnly; UI.canExport = !!data.canExport; saveSession(); UI.tab = ["Ольга","Алтынай","Айгерим"].includes(data.name||actor) ? "dashboard" : "desk";
         try{ const me = await Api.me(); UI.lvl = me.lvl || null; UI.team = me.team || []; UI.dashAll = !!me.dashAll; }catch(e){}
@@ -3712,7 +3705,7 @@ const STAFF_GROUPS = [["Менеджеры",["Камила","Зарина","Ма
       }catch(e){ toast(e.message, true); }
     };
     document.getElementById("staff-login-btn").onclick = submit;
-    ["staff-login-input","staff-password-input","staff-actor-input"].forEach(id=>{
+    ["staff-login-input","staff-password-input"].forEach(id=>{
       document.getElementById(id).addEventListener("keydown", e=>{ if(e.key==="Enter") submit(); });
     });
   }
