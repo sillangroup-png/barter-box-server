@@ -1077,9 +1077,7 @@ app.post("/api/auth/login", (req,res)=>{
     }
   }
   // 27.11.2026 (Нина): общий вход маркетолога отключён — у всех личные логины.
-  // 18.12.2026 (Нина): общий логин логистов с выбором имени тоже отключён — у всех личные логины.
-  if(login === cfg.login || (AUTH.marketer && login === AUTH.marketer.login) || (AUTH.manager && login === AUTH.manager.login)){ loginFailed(ip); return res.status(403).json({error:"Общий вход отключён — войдите по своему личному логину и паролю (например, kamila). Забыли — попросите Нину сбросить пароль в «Учётках»"}); }
-  if(role === "manager"){ loginFailed(ip); return res.status(401).json({error:"Неверный логин или пароль"}); }
+  if(role === "marketer" && login === cfg.login){ loginFailed(ip); return res.status(403).json({error:"Общий вход отключён — войдите по своему логину и паролю (спросите у Нины)"}); }
   if(!cfg.login || !cfg.password){
     return res.status(503).json({error:"Логин для этой роли ещё не настроен на сервере (нужны переменные окружения)"});
   }
@@ -1090,7 +1088,8 @@ app.post("/api/auth/login", (req,res)=>{
   loginFails.delete(ip);
   // Нина/Сая без настроенной личной учётки пока входят по-старому (чтобы никого не запереть),
   // но выгрузка им даётся только через личную учётку.
-  const name = actor || null;
+  // 18.12.2026 (Нина): общий логин логиста — без выбора имени, входит как «Логист».
+  const name = role === "manager" ? "Логист" : (actor || null);
   const token = signSession({role, name});
   res.json({ok:true, token, name, canExport: false});
 });
