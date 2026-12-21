@@ -59,11 +59,11 @@ function targetsOf(deal, kind) {
   if (kind === "micro") {
     const ig = cleanUrl(deal.reelsLink), tt = cleanUrl(deal.tiktokVideoLink);
     if (igShortcode(ig)) out.push({ net: "ig", url: ig, field: "factReachReels" });
-    if (ttKey(tt)) out.push({ net: "tt", url: tt, field: "factReachTT" });
+    if (ttKey(tt)) out.push({ net: "tt", url: tt, field: "factReachTT", linkField: "tiktokVideoLink" });
   } else {
     const link = cleanUrl(deal.reelsLink);
     const net = platformOfLink(link);
-    if (net) out.push({ net, url: link, field: "reach" });
+    if (net) out.push({ net, url: link, field: "reach", linkField: "reelsLink" });
   }
   return out;
 }
@@ -140,6 +140,7 @@ function parseTt(items) {
       comments: it.commentCount != null ? Number(it.commentCount) : null, shares: it.shareCount != null ? Number(it.shareCount) : null,
       owner: (it.authorMeta && (it.authorMeta.name || it.authorMeta.nickName)) || null, error: null,
       caption: typeof it.text === "string" ? it.text.slice(0, 1500) : null,
+      fullUrl: typeof it.webVideoUrl === "string" ? it.webVideoUrl : null,
     };
     if (!rec.views) rec.error = "просмотры не отдаются";
     if (it.id) byKey.set("id:" + it.id, rec);
@@ -163,6 +164,12 @@ function applyResult(deal, t, res, nowIso) {
     if (sameLink && prev.caption != null && rec.caption == null) { rec.caption = prev.caption; rec.captionAt = prev.captionAt; }
   } else rec.errors = 0;
   if (rec.caption != null && !rec.captionAt) rec.captionAt = nowIso;
+  // 21.12.2026 (Нина): короткую ссылку TikTok (vt./vm.tiktok.com) заменяем на полную /@ник/video/ID, которую вернул Apify.
+  if (t.net === "tt" && t.linkField && ttShort(t.url) && rec.fullUrl && !rec.error) {
+    const full = String(rec.fullUrl).split("?")[0];
+    if (ttVideoId(full) && cleanUrl(deal[t.linkField]) === t.url) { deal[t.linkField] = full; rec.shortUrl = t.url; rec.url = full; }
+  }
+  delete rec.fullUrl;
   deal.socialViewsAuto[t.net] = rec;
   if (rec.views) writeViews(deal, t.field, rec.views);
   return true;
