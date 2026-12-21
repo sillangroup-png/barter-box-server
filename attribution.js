@@ -33,7 +33,7 @@
 //    один раз (строка крупных), вторая duplicate. Отменённые (cancelled) не считаются.
 // ============================================================================
 
-const PARAMS_VERSION = "attrib-v13.5-2026-12-15";
+const PARAMS_VERSION = "attrib-v13.6-2026-12-21";
 // Ключ ролика по ссылке: Instagram /reel|p|tv/<код>, TikTok /video/<id>, иначе ссылка без параметров.
 function videoKey(url) {
   const u = String(url || "").trim();
@@ -127,6 +127,10 @@ const CATALOG_CODE_MAP = {
   SKUA001006500: "4620400204318", // стик для контуринга 01
   "4650195821414": "SKU0014304000", // гидрофильное масло Mango
 };
+
+// v13.6: замена применяется всегда, даже если у старого кода появились единичные заказы
+// (4620400208590 — вторая карточка Atopyx на Kaspi, 4 шт за 16–18.12, из-за неё вклад был 0).
+const CATALOG_CODE_FORCE = new Set(["4620400208590"]);
 
 const NO_NUMBER_STATUSES = new Set([
   "no_published_date", "no_sku_code", "no_sku_data", "no_kaspi_data",
@@ -751,6 +755,7 @@ async function runDailyAttribution(pgPool, { log = console.log } = {}) {
   const dead = allRaw.filter((c) => !listedSince.has(c));
   const aliasMap = new Map();
   for (const c of dead) if (CATALOG_CODE_MAP[c]) aliasMap.set(c, CATALOG_CODE_MAP[c]);
+  for (const c of allRaw) if (CATALOG_CODE_FORCE.has(c) && CATALOG_CODE_MAP[c]) aliasMap.set(c, CATALOG_CODE_MAP[c]);
   const deadNoCatalog = dead.filter((c) => !aliasMap.has(c));
   if (deadNoCatalog.length) {
     const { rows } = await pgPool.query(
@@ -765,7 +770,8 @@ async function runDailyAttribution(pgPool, { log = console.log } = {}) {
   await firstSeen([...new Set(aliasMap.values())].filter((c) => !listedSince.has(c)));
   const resolution = new Map();
   for (const c of allRaw) {
-    if (listedSince.has(c)) resolution.set(c, c);
+    if (CATALOG_CODE_FORCE.has(c) && aliasMap.has(c) && listedSince.has(aliasMap.get(c))) resolution.set(c, aliasMap.get(c));
+    else if (listedSince.has(c)) resolution.set(c, c);
     else if (aliasMap.has(c) && listedSince.has(aliasMap.get(c))) resolution.set(c, aliasMap.get(c));
     else resolution.set(c, null);
   }
