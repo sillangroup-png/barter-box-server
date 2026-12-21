@@ -143,9 +143,9 @@ module.exports = function mountCoordinator(app, { getState, persist, requireAuth
   const stageOf = (d) => (isDone(d) ? "published" : ["received", "lead", "revise", "reshoot", "approved"].includes(d.vstage) ? d.vstage : "wait");
   // Тимлиды (как в Barter Box: группы менеджеров). Чужой/неизвестный менеджер — к COORD_TEAMLEAD (по умолчанию Нина).
   const TEAM_GROUPS = [
-    { lead: "Нина", members: ["Мадина", "Марина", "Зарина", "Камила"] },
-    { lead: "Сая", members: ["Надира", "Анастасия", "Сабрина", "Оксана"] },
-    { lead: "Анеля", members: ["Ажар"] }, // с ноября 2026
+    // 21.12.2026: с 17.12 Анеля в команде Нины, Ажар — в команде Саи
+    { lead: "Нина", members: ["Мадина", "Марина", "Зарина", "Камила", "Анеля"] },
+    { lead: "Сая", members: ["Надира", "Анастасия", "Сабрина", "Ажар", "Оксана"] },
   ];
   const leadOf = (resp) => {
     const k = personKey(resp);

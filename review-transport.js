@@ -1,6 +1,7 @@
 'use strict';
 const {createService}=require('./automation-flow');
-const teams={Нина:['Нина','Мадина','Марина','Зарина','Камила'],Сая:['Сая','Надира','Анастасия','Сабрина','Оксана'],Анеля:['Анеля','Ажар']};
+// 21.12.2026: с 17.12 Анеля у Нины, Ажар у Саи
+const teams={Нина:['Нина','Мадина','Марина','Зарина','Камила','Анеля'],Сая:['Сая','Надира','Анастасия','Сабрина','Ажар','Оксана']};
 const phone=x=>String(x||'').replace(/\D/g,'').replace(/^8(?=\d{10}$)/,'7');
 function createReviewTransport({getState,persist,send,getChannel,env=process.env,resolveUrl=item=>item.url}){
  let busy=false;const records=()=>getState().videoFlow?.reviewOutbox||[];

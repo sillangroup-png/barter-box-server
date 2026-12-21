@@ -2,7 +2,8 @@
 const {createService}=require('./automation-flow');
 // 23.11.2026 (Нина): ТЗ из коннектора Claude приходят с approvedBy «Claude · <менеджер>» — их сначала утверждает тимлид.
 // Кто утверждает: тимлид группы менеджера интеграции (как MICRO_RESPONSIBLE_GROUPS в index.html), плюс Нина и Сауле — любые.
-const BRIEF_GROUPS={'Нина':['Мадина','Марина','Зарина','Камила'],'Сая':['Надира','Анастасия','Сабрина','Оксана'],'Анеля':['Ажар']};
+// 21.12.2026: команды как в accounts.js с 17.12 — Анеля у Нины, Ажар у Саи
+const BRIEF_GROUPS={'Нина':['Мадина','Марина','Зарина','Камила','Анеля'],'Сая':['Надира','Анастасия','Сабрина','Ажар','Оксана']};
 const BRIEF_ALL=['Нина','Сауле'];
 const BRIEF_LEADS=[...new Set([...Object.keys(BRIEF_GROUPS),...BRIEF_ALL])];
 const briefLeadOf=resp=>{const n=String(resp||'').trim();if(BRIEF_GROUPS[n])return n;for(const [l,m] of Object.entries(BRIEF_GROUPS))if(m.includes(n))return l;return 'Нина';};
