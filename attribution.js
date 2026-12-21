@@ -33,7 +33,7 @@
 //    один раз (строка крупных), вторая duplicate. Отменённые (cancelled) не считаются.
 // ============================================================================
 
-const PARAMS_VERSION = "attrib-v13.6-2026-12-21";
+const PARAMS_VERSION = "attrib-v13.7-2026-12-21";
 // Ключ ролика по ссылке: Instagram /reel|p|tv/<код>, TikTok /video/<id>, иначе ссылка без параметров.
 function videoKey(url) {
   const u = String(url || "").trim();
@@ -116,6 +116,8 @@ const EXCLUDED_ORDER_STATUSES = ["CANCELLED", "CANCELLING"];
 // Коды каталога поставщика без заказов в Kaspi → живая карточка того же товара (проверено 30.09.2026).
 const CATALOG_CODE_MAP = {
   "4620400208590": "2000000043463", // v13.4: MIXIT LAB Atopyx C3 — на Kaspi «Набор для лица для очень сухой и сухой кожи»
+  "4620400208699": "4650358457580", // v13.7: набор Vitamin C (энзимная пудра + крем) — код поставщика → карточка Kaspi Glow Skin Set
+  "4650358458891": "4650358457580", // v13.7: вторая карточка Vitamin C Glow Skin Set на Kaspi (54 шт с 14.12) → основная
   "4620400207302": "4620400210081", // v13.4: палетка Hot Cherry/бургунди (207302 — Sirena Charm)
   SKUA000932400: "4620400203526", // тональный флюид 01
   SKUA000932500: "4620400203533", // тональный флюид 02
@@ -130,7 +132,7 @@ const CATALOG_CODE_MAP = {
 
 // v13.6: замена применяется всегда, даже если у старого кода появились единичные заказы
 // (4620400208590 — вторая карточка Atopyx на Kaspi, 4 шт за 16–18.12, из-за неё вклад был 0).
-const CATALOG_CODE_FORCE = new Set(["4620400208590"]);
+const CATALOG_CODE_FORCE = new Set(["4620400208590", "4620400208699", "4650358458891"]);
 
 const NO_NUMBER_STATUSES = new Set([
   "no_published_date", "no_sku_code", "no_sku_data", "no_kaspi_data",
