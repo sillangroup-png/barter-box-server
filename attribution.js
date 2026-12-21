@@ -33,7 +33,7 @@
 //    один раз (строка крупных), вторая duplicate. Отменённые (cancelled) не считаются.
 // ============================================================================
 
-const PARAMS_VERSION = "attrib-v13.8-2026-12-21";
+const PARAMS_VERSION = "attrib-v13.9-2026-12-21";
 // Ключ ролика по ссылке: Instagram /reel|p|tv/<код>, TikTok /video/<id>, иначе ссылка без параметров.
 function videoKey(url) {
   const u = String(url || "").trim();
@@ -144,6 +144,9 @@ const CATALOG_CODE_MAP = {
 
 // v13.6: замена применяется всегда, даже если у старого кода появились единичные заказы
 // (4620400208590 — вторая карточка Atopyx на Kaspi, 4 шт за 16–18.12, из-за неё вклад был 0).
+// v13.9: товары, по которым вклад только вручную (сезонные — авторасчёт завышает).
+const MANUAL_ONLY_CODES = new Set(["SKUA001064500"]); // адвент-календарь 14 дней
+
 const CATALOG_CODE_FORCE = new Set(["4620400208590", "4620400208699", "4650358458891"]);
 
 const NO_NUMBER_STATUSES = new Set([
@@ -345,6 +348,7 @@ function planAttribution({ placements, resolution, daily, weekdayFactor, listedS
     if (feedStart && d0 < feedStart) { setNo(p.id, "no_kaspi_data", `Выход ${ddmmD(d0)} раньше начала истории заказов Kaspi (${feedStart}).`); continue; }
     if (!lastCompleteDay || d0 > lastCompleteDay) { setNo(p.id, "window_open", `Выход ${ddmmD(d0)}: день ещё не закончился или заказы за него не загружены — сумма появится завтра.`); continue; }
     const codes = [...new Set(raw.map((c) => resolution.get(c)))].sort();
+    if (codes.some((c) => MANUAL_ONLY_CODES.has(c))) { setNo(p.id, "baseline_uncertain", "Сезонный товар (адвент-календарь): спрос перед Новым годом растёт и без блогеров, авторасчёт его завышает. Вклад ставится вручную — по ссылке Kaspi и всплеску."); continue; }
     const replaced = raw.filter((c) => resolution.get(c) !== c).map((c) => `${c}→${resolution.get(c)}`);
     const format = formatOf(p.platform);
     eligible.push({ ...p, id: String(p.id), d0, codes, replaced, format, handle: normalizeHandle(p.blogger_handle),
