@@ -631,9 +631,15 @@ async function maybeRunDailyAttribution(force){
 // auto_contribution_* появляются в Supabase постепенно, по мере готовности —
 // эта функция подтягивает то, что уже готово, на каждом тике, чтобы во фронтенде
 // цифры появлялись частями, а не разом только после того, как досчитается вообще всё.
-async function pullAttributionFact(){
+// 22.12.2026: забираем результат только после нового прогона расчёта (раз в час или «Пересчитать»),
+// а не каждые 3 минуты: между прогонами auto_contribution_* в базе не меняются.
+let lastPulledRunAt = -1;
+async function pullAttributionFact(force){
+  if(!force && lastPulledRunAt === lastAttributionRunAt) return;
   try{
+    const runAt = lastAttributionRunAt;
     await pullFactFromSupabase(pgPool, state, persist);
+    lastPulledRunAt = runAt;
   }catch(e){
     console.error("Pull-fact error:", e.message);
   }
@@ -703,19 +709,28 @@ function skuOverrideFor(barcode){
   return rec && rec.sku ? rec.sku : null;
 }
 
+// 23.12.2026: строка в базе перезаписывается только если хоть одно поле реально изменилось
+// (без created_at/updated_at) — иначе ON CONFLICT ничего не пишет на диск.
+const PLACEMENT_CMP_COLS = PLACEMENT_COLS.filter(c=>!["source","source_deal_id","created_at","updated_at"].includes(c));
+function placementUpdateClause(){
+  const updateSet = PLACEMENT_COLS.filter(c=>c!=="source" && c!=="source_deal_id" && c!=="created_at").map(c=>`${c}=EXCLUDED.${c}`).join(",");
+  const cur = PLACEMENT_CMP_COLS.map(c=>`influencer_placements.${c}`).join(","), inc = PLACEMENT_CMP_COLS.map(c=>`EXCLUDED.${c}`).join(",");
+  return `DO UPDATE SET ${updateSet} WHERE (${cur}) IS DISTINCT FROM (${inc})`;
+}
 async function upsertOneRow(client, r){
   const values = PLACEMENT_COLS.map(c=> r[c] === undefined ? null : r[c]);
-  const updateSet = PLACEMENT_COLS.filter(c=>c!=="source" && c!=="source_deal_id" && c!=="created_at").map(c=>`${c}=EXCLUDED.${c}`).join(",");
   const placeholders = PLACEMENT_COLS.map((_,i)=>`$${i+1}`).join(",");
   try{
     await client.query(
       `INSERT INTO public.influencer_placements (${PLACEMENT_COLS.join(",")}) VALUES (${placeholders})
        ON CONFLICT (source, source_deal_id) WHERE source_deal_id IS NOT NULL
-       DO UPDATE SET ${updateSet}`,
+       ${placementUpdateClause()}`,
       values
     );
+    return true;
   }catch(e){
     console.error(`Supabase placements: пропущена строка ${r.source}/${r.source_deal_id}:`, e.message);
+    return false;
   }
 }
 
@@ -780,25 +795,62 @@ function buildPlacementRows(){
   return rows;
 }
 
+// 22.12.2026 (оптимизация нагрузки на Supabase KZ). Раньше каждые 3 минуты в influencer_placements
+// переписывались ВСЕ строки (~3,5 тыс. отдельных INSERT … ON CONFLICT, у каждой updated_at = now()).
+// Теперь: отпечаток каждой строки (без created_at/updated_at) хранится в памяти, в базу уходят только
+// новые и изменённые строки — пачками по 500 одним запросом; если пачка не прошла, она повторяется
+// построчно, как раньше (битая строка не мешает остальным). Удаление пропавших сделок — только когда
+// список id изменился. После перезапуска сервера первый проход отправляет всё (отпечатков ещё нет).
+const placementHash = new Map(); // "source|id" → sha1
+let placementIdsSig = "";
+const PLACEMENT_BATCH = 500; // 500 строк × 23 колонки = 11 500 параметров (предел Postgres — 65 535)
+function placementKey(r){ return r.source + "|" + r.source_deal_id; }
+function placementFingerprint(r){
+  const o = {}; PLACEMENT_COLS.forEach(c=>{ if(c!=="created_at" && c!=="updated_at") o[c] = r[c] === undefined ? null : r[c]; });
+  return crypto.createHash("sha1").update(JSON.stringify(o)).digest("hex");
+}
+async function upsertBatch(client, batch){
+  const values = []; const tuples = batch.map((r, i)=> "(" + PLACEMENT_COLS.map((c, j)=>{ values.push(r[c] === undefined ? null : r[c]); return `$${i*PLACEMENT_COLS.length + j + 1}`; }).join(",") + ")");
+  await client.query(
+    `INSERT INTO public.influencer_placements (${PLACEMENT_COLS.join(",")}) VALUES ${tuples.join(",")}
+     ON CONFLICT (source, source_deal_id) WHERE source_deal_id IS NOT NULL
+     ${placementUpdateClause()}`, values);
+}
 async function syncPlacementsToSupabase(){
   if(placementsSyncing) return;
   placementsSyncing = true;
   let client;
   try{
-    client = await pgPool.connect();
     const rows = buildPlacementRows();
-    for(const r of rows){ await upsertOneRow(client, r); }
+    const changed = []; const newHash = new Map();
+    for(const r of rows){ const k = placementKey(r), h = placementFingerprint(r); newHash.set(k, h); if(placementHash.get(k) !== h) changed.push(r); }
     const microIds = rows.filter(r=>r.source==="barter_box_micro").map(r=>r.source_deal_id);
     const largeIds = rows.filter(r=>r.source==="barter_box_deals").map(r=>r.source_deal_id);
-    await client.query(
-      `DELETE FROM public.influencer_placements WHERE source='barter_box_micro' AND NOT (source_deal_id = ANY($1::text[]))`,
-      [microIds.length ? microIds : ["__none__"]]
-    );
-    await client.query(
-      `DELETE FROM public.influencer_placements WHERE source='barter_box_deals' AND NOT (source_deal_id = ANY($1::text[]))`,
-      [largeIds.length ? largeIds : ["__none__"]]
-    );
-    console.log(`Supabase placements sync OK: ${rows.length} строк обработано`);
+    const sig = crypto.createHash("sha1").update(microIds.join(",") + "#" + largeIds.join(",")).digest("hex");
+    if(!changed.length && sig === placementIdsSig) return; // ничего не поменялось — в базу не ходим
+    client = await pgPool.connect();
+    let sent = 0;
+    for(let i = 0; i < changed.length; i += PLACEMENT_BATCH){
+      const batch = changed.slice(i, i + PLACEMENT_BATCH);
+      try{ await upsertBatch(client, batch); batch.forEach(r=> placementHash.set(placementKey(r), newHash.get(placementKey(r)))); sent += batch.length; }
+      catch(e){
+        console.error("Supabase placements: пачка не прошла, повторяю построчно:", e.message);
+        for(const r of batch){ if(await upsertOneRow(client, r)){ placementHash.set(placementKey(r), newHash.get(placementKey(r))); sent++; } }
+      }
+    }
+    if(sig !== placementIdsSig){
+      await client.query(
+        `DELETE FROM public.influencer_placements WHERE source='barter_box_micro' AND NOT (source_deal_id = ANY($1::text[]))`,
+        [microIds.length ? microIds : ["__none__"]]
+      );
+      await client.query(
+        `DELETE FROM public.influencer_placements WHERE source='barter_box_deals' AND NOT (source_deal_id = ANY($1::text[]))`,
+        [largeIds.length ? largeIds : ["__none__"]]
+      );
+      placementIdsSig = sig;
+      for(const k of [...placementHash.keys()]) if(!newHash.has(k)) placementHash.delete(k);
+    }
+    console.log(`Supabase placements sync OK: изменено ${sent} из ${rows.length}`);
   }catch(e){
     console.error("Supabase placements sync error:", e.message);
   }finally{
@@ -2095,7 +2147,7 @@ app.post("/api/attribution/recalc", requireAuth, async (req,res)=>{
   const job = (async ()=>{
     await syncPlacementsToSupabase().catch(e=> console.error("Supabase sync (пересчёт):", e.message));
     await maybeRunDailyAttribution(true);
-    await pullAttributionFact();
+    await pullAttributionFact(true);
   })();
   const timeout = new Promise(r=> setTimeout(()=> r("timeout"), 80*1000));
   const out = await Promise.race([job.then(()=> "done"), timeout]);
