@@ -10255,6 +10255,11 @@ const payChk = (a, kind, id)=> (a&&a.length) ? `<div style="display:flex;gap:4px
 const payNickLink = p=>{ const t = p.blogger ? (/^[\w.]+$/.test(p.blogger)?"@"+p.blogger:p.blogger) : "—";
   const u = /^https?:\/\//i.test(p.bloggerInstagram||"") ? p.bloggerInstagram : (p.blogger && /^@?[\w.]+$/.test(p.blogger) ? "https://instagram.com/"+p.blogger.replace(/^@/,"") : "");
   return u ? `<a href="${escapeHtml(u)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-decoration-color:#E7B8CB" title="Открыть аккаунт">${escapeHtml(t)}</a>` : escapeHtml(t); };
+// 24.12.2026 (Нина): комментарий после «Оплачено»/«Возврат» — менеджер пишет, что стало дальше (блогер отказался, вернул и т.п.)
+const payAfterCell = p=>{ const ok = p.status==="paid" || p.status==="refunded";
+  if(!ok) return `<span class="mut">—</span>`;
+  const t = p.afterComment ? `<div style="font-size:12.5px;white-space:normal;line-height:1.3" title="${escapeHtml((p.afterCommentBy||"")+" · "+String(p.afterCommentAt||"").slice(0,10))}">${escapeHtml(p.afterComment)}</div><div class="mut" style="font-size:11px">${escapeHtml(p.afterCommentBy||"")}${p.afterCommentAt?" · "+escapeHtml(crmDate(p.afterCommentAt)):""}</div>` : "";
+  return t + (!UI.readOnly ? `<button class="btn btn-sm pay-cmt" data-id="${escapeHtml(p.id)}" style="margin-top:3px" title="Что стало после оплаты: блогер отказался, вернул деньги и т.п.">${p.afterComment?"✎":"💬 Комментарий"}</button>` : ""); };
 const payMask = (s, keep)=>{ const v = String(s||""); return v.length > 8 ? v.slice(0,4)+" •••• "+v.slice(-(keep||4)) : (v || "—"); };
 crmPayLoad = async function(){ CRM.pay.loading = true; CRM.pay.err = null; CRM.pay.who = myWho(); crmRepaint();
   try{ if(!CRM.meta) CRM.meta = await CrmApi.meta(); CRM.pay.data = crmIsNina() ? await CrmApi.payments("all") : await apiFetch("/api/crm/payments/mine"); }catch(e){ CRM.pay.err = e.message; }
@@ -10282,6 +10287,7 @@ function tplCrmPayments(){
     <td>${/^https?:\/\//.test(p.approvalUrl||"") ? `<a href="${escapeHtml(p.approvalUrl)}" target="_blank" rel="noopener">🔗 Открыть</a>` : `<span class="mut">—</span>`}</td>
     <td>${payChk(p.chkPay, "pay", p.id)}${!UI.readOnly ? `<label class="btn btn-sm" style="cursor:pointer;margin-top:3px" title="Прикрепить чек оплаты — можно сразу несколько; блогер получит вместе с сообщением об оплате">${(p.chkPay||[]).length ? "＋" : "🧾 Чек"}<input type="file" class="pay-up" data-kind="receipt" data-id="${escapeHtml(p.id)}" accept="image/*,.pdf,.heic" multiple style="display:none"></label>` : ""}</td>
     <td>${payChk(p.chkVideo, "video", p.id)}${!UI.readOnly ? `<label class="btn btn-sm" style="cursor:pointer;margin-top:3px" title="Прикрепить скрины видео — можно сразу несколько">${(p.chkVideo||[]).length ? "＋" : "📷 Скрины"}<input type="file" class="pay-up" data-kind="video" data-id="${escapeHtml(p.id)}" accept="image/*,.pdf,.heic" multiple style="display:none"></label>` : ""}</td>
+    <td style="max-width:190px">${payAfterCell(p)}</td>
     <td style="white-space:nowrap;text-align:right"><button class="btn btn-sm pay-copy" data-id="${escapeHtml(p.id)}" title="Скопировать строку для банка">⧉</button>
       ${edit && p.status==="pending" ? `<button class="btn btn-sm pay-set" data-id="${escapeHtml(p.id)}" data-st="submitted">+ Подано</button><button class="btn btn-sm pay-set" data-id="${escapeHtml(p.id)}" data-st="rejected">Отклонить</button>` : ""}
       ${edit && p.status==="submitted" ? `<button class="btn btn-sm btn-primary pay-set" data-id="${escapeHtml(p.id)}" data-st="paid">+ Оплачено</button>` : ""}
@@ -10308,10 +10314,10 @@ function tplCrmPayments(){
   ${selItems.length ? `<div style="background:#FCE4EF;border-radius:12px;padding:10px 14px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Выбрано: ${selItems.length} · Σ ${fmtNum(sum(selItems))} ₸</b>${nina?`<button class="btn btn-sm" id="pay-sel-excel">Excel выбранных</button>`:""}<button class="btn btn-sm" id="pay-sel-copy">Скопировать</button>${edit?`<button class="btn btn-sm pay-bulk" data-st="submitted">Подано</button><button class="btn btn-sm btn-primary pay-bulk" data-st="paid">Оплачено</button><button class="btn btn-sm pay-bulk" data-st="rejected">Отклонить</button>`:""}<button class="btn btn-sm" id="pay-sel-clear">Снять выделение</button></div>` : ""}
   ${CRM.pay.err ? `<div class="empty" style="color:var(--bad)">${escapeHtml(CRM.pay.err)}</div>` : ""}
   <div class="table-wrap" style="${CRM.pay.loading?"opacity:.55":""}"><table>
-    <thead><tr><th style="width:28px"><input type="checkbox" id="pay-sel-all" ${items.length && items.every(p=>PAY.sel.has(p.id))?"checked":""}></th><th>Дата</th><th>Менеджер</th><th>Блогер</th><th>ФИО получателя</th><th>ИИН</th><th>Kaspi</th><th style="text-align:right">Видео ₸</th><th style="text-align:right">Товар ₸</th><th style="text-align:right">Сумма</th><th>Статус</th><th>За что</th><th>Согласование</th><th>Чек оплаты</th><th>Чек видео</th><th></th></tr></thead>
+    <thead><tr><th style="width:28px"><input type="checkbox" id="pay-sel-all" ${items.length && items.every(p=>PAY.sel.has(p.id))?"checked":""}></th><th>Дата</th><th>Менеджер</th><th>Блогер</th><th>ФИО получателя</th><th>ИИН</th><th>Kaspi</th><th style="text-align:right">Видео ₸</th><th style="text-align:right">Товар ₸</th><th style="text-align:right">Сумма</th><th>Статус</th><th>За что</th><th>Согласование</th><th>Чек оплаты</th><th>Чек видео</th><th title="Что стало после оплаты: блогер отказался, вернул деньги и т.п.">Комментарий</th><th></th></tr></thead>
     <tbody>${items.length ? [...groups].map(([k, list])=>{ const op = PAY.open[k] ?? true; const lab = k==="—" ? "Без даты" : new Date(k+"-15").toLocaleDateString("ru-RU",{month:"long", year:"numeric"});
-      return `<tr class="pay-grp" data-k="${k}" style="cursor:pointer"><td colspan="16" style="background:#FFF9FB"><b>${op?"▾":"▸"} ${escapeHtml(lab)}</b> <span class="mut">· ${list.length} заявок · ${fmtNum(sum(list))} ₸</span></td></tr>${op ? list.slice(0,400).map(row).join("") : ""}`; }).join("")
-      : `<tr><td colspan="16" class="empty">${CRM.pay.loading ? "Загружаю…" : "Пусто"}</td></tr>`}</tbody></table></div>
+      return `<tr class="pay-grp" data-k="${k}" style="cursor:pointer"><td colspan="17" style="background:#FFF9FB"><b>${op?"▾":"▸"} ${escapeHtml(lab)}</b> <span class="mut">· ${list.length} заявок · ${fmtNum(sum(list))} ₸</span></td></tr>${op ? list.slice(0,400).map(row).join("") : ""}`; }).join("")
+      : `<tr><td colspan="17" class="empty">${CRM.pay.loading ? "Загружаю…" : "Пусто"}</td></tr>`}</tbody></table></div>
   <div class="mut" style="font-size:12px;margin-top:8px">«К оплате» — менеджер подал заявку · «Подано» — вы запросили пополнение · «Оплачено» — пополнили (импортом файла или вручную). ИИН и Kaspi скрыты на экране — копируются полностью.</div>`;
 }
 function wireCrmPayments(){
@@ -10324,6 +10330,11 @@ function wireCrmPayments(){
     try{ await withBusy(b, ()=> apiFetch("/api/crm/payments/"+encodeURIComponent(p.id), {method:"PATCH", headers:jsonHeaders, body:JSON.stringify({amount})}));
       p.amountHistory = [...(p.amountHistory||[]), {from:Number(p.amount)||0, to:amount, by:UI.actorName||"", at:new Date().toISOString()}]; p.amount = amount; toast("Сумма изменена: "+fmtNum(amount)+" ₸"); rp(); }catch(e){ toast(e.message, true); } });
   { const pn = document.getElementById("pay-new"); if(pn) pn.onclick = ()=> modalPayNew({}); }
+  document.querySelectorAll(".pay-cmt").forEach(b=> b.onclick = async ()=>{ const p = all.find(x=> x.id===b.dataset.id); if(!p) return;
+    const v = prompt("Комментарий после оплаты для "+(p.blogger||p.recipient||"заявки")+" (например: блогер отказался, вернул деньги). Пусто — удалить:", p.afterComment||"");
+    if(v===null) return;
+    try{ const r = await withBusy(b, ()=> apiFetch("/api/crm/payments/"+encodeURIComponent(p.id)+"/comment", {method:"POST", headers:jsonHeaders, body:JSON.stringify({text:v})}));
+      p.afterComment = r.text; p.afterCommentBy = r.text ? r.by : null; p.afterCommentAt = r.text ? r.at : null; toast(r.text ? "Комментарий сохранён" : "Комментарий удалён"); rp(); }catch(e){ toast(e.message, true); } });
   document.querySelectorAll(".pay-up").forEach(i=> i.onchange = async ()=>{ const fs = [...i.files]; if(!fs.length) return; const vid = i.dataset.kind==="video";
     if(fs.length > 10) toast("За раз — до 10 файлов, взяла первые 10", true);
     const fd = new FormData(); fs.slice(0,10).forEach(f=> fd.append("file", f)); const lbl = i.closest("label"); if(lbl) lbl.style.opacity = ".5";
