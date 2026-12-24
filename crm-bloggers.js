@@ -578,7 +578,9 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
       amount: num(d.amount), amountHistory: Array.isArray(d.amount_history) ? d.amount_history : [], amountVideo: num(d.amount_video), amountProduct: num(d.amount_product), isIp: !!d.is_ip, notes: d.notes || null, approvalUrl: d.approval_url || null,
       // 25.11.2026 Нина: чеки и ссылка на согласование — как в CRM («Чек оплаты» = receipts_video, «Чек видео» = receipts_product)
       chkPay: rcpt(d.receipts_video).concat(rcpt(d.receipts)), chkVideo: rcpt(d.receipts_product),
-      createdAt: d.created_at || null, updatedAt: d.updated_at || null, paidBy: d.paid_by || null };
+      createdAt: d.created_at || null, updatedAt: d.updated_at || null, paidBy: d.paid_by || null,
+      // 24.12.2026 (Нина): комментарий после оплаты — что стало дальше (блогер отказался, вернул деньги и т.п.)
+      afterComment: (d.after_comment && d.after_comment.text) || null, afterCommentBy: (d.after_comment && d.after_comment.by) || null, afterCommentAt: (d.after_comment && d.after_comment.at) || null };
   }
   // 27.11.2026 (Нина): чек к заявке на оплату — блогер получит его вместе с сообщением «Направили вам оплату».
   // Файл лежит в данных Barter Box; ссылка со случайным именем, без входа — чтобы WhatsApp смог его забрать.
@@ -644,6 +646,27 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
       await pool.query('update crm.payments set data=$2, updated_at=now() where id=$1', [req.params.id, d]);
       const st = getState() || {}; const e = (st.crmPaidQueue || []).find((x) => x.id === req.params.id); if (e && Array.isArray(e.receipts)) { e.receipts = e.receipts.filter((u) => u !== url); if (persist) persist(); }
       res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  // 24.12.2026 (Нина): комментарий к заявке после «Оплачено» или «Возврат» — пишет менеджер своей заявки (тимлид — своей команды), Нина — любой.
+  app.post('/api/crm/payments/:id/comment', requireAuth, require('express').json(), async (req, res) => {
+    if (!need(res)) return; if (!canStaff(req) || req.session.readOnly) return res.status(403).json({ error: 'Нет доступа' });
+    try {
+      const r = await pool.query('select id, status, manager, data from crm.payments where id=$1 and not deleted', [req.params.id]);
+      if (!r.rows[0]) return res.status(404).json({ error: 'Заявка не найдена' });
+      const row = r.rows[0], d = row.data || {}, mgr = managerName(row.manager) || d.manager_name_bb || null;
+      if (!isNina(req) && !canExportReq(req)) {
+        let sc = req.app.locals.bbScopeNames ? req.app.locals.bbScopeNames(req) : [req.session.name];
+        if (sc && PAY_EXTRA[req.session.name]) sc = sc.concat(PAY_EXTRA[req.session.name]);
+        if (sc && !sc.includes(mgr)) return res.status(403).json({ error: 'Это заявка другого менеджера' });
+      }
+      if (!['paid', 'refunded'].includes(row.status)) return res.status(400).json({ error: 'Комментарий пишется после «Оплачено» или «Возврат»' });
+      const text = String((req.body || {}).text || '').trim().slice(0, 500), at = new Date().toISOString();
+      const prev = d.after_comment && d.after_comment.text ? [d.after_comment] : [];
+      d.after_comment_history = [...(Array.isArray(d.after_comment_history) ? d.after_comment_history : []), ...prev].slice(-20);
+      d.after_comment = text ? { text, by: req.session.name || '', at } : null; d.updated_at = at;
+      await pool.query('update crm.payments set data=$2, updated_at=now() where id=$1', [req.params.id, d]);
+      res.json({ ok: true, text: text || null, by: req.session.name || '', at });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
   app.get('/api/crm/payments', requireAuth, async (req, res) => {
@@ -715,8 +738,8 @@ function mount(app, { getState, requireAuth, kostPool, persist, dataDir, env = p
     if (!need(res)) return; if (!isNina(req)) return res.status(403).json({ error: 'Только Нина' }); if (!XLSX) return res.status(503).json({ error: 'Excel недоступен' });
     try { const ids = req.query.ids ? String(req.query.ids).split(',').filter(Boolean) : null; let items = await payRows(ids);
       if (!ids && req.query.status && req.query.status !== 'all') items = items.filter(p => p.status === req.query.status);
-      sendXlsx(res, 'оплаты.xlsx', [['Дата', 'Менеджер', 'Блогер', 'ФИО получателя', 'ИИН', 'Kaspi', 'Видео ₸', 'Товар ₸', 'Сумма ₸', 'ИП', 'За что', 'Статус', 'Примечание'],
-        ...items.map(p => [String(p.createdAt || '').slice(0, 10), p.manager || '', p.blogger || '', p.recipient || '', p.iin || '', p.kaspi || '', p.amountVideo || '', p.amountProduct || '', p.amount || 0, p.isIp ? 'ИП' : '', p.name || '', p.statusLabel, p.notes || ''])], 'Оплаты');
+      sendXlsx(res, 'оплаты.xlsx', [['Дата', 'Менеджер', 'Блогер', 'ФИО получателя', 'ИИН', 'Kaspi', 'Видео ₸', 'Товар ₸', 'Сумма ₸', 'ИП', 'За что', 'Статус', 'Примечание', 'Комментарий после оплаты'],
+        ...items.map(p => [String(p.createdAt || '').slice(0, 10), p.manager || '', p.blogger || '', p.recipient || '', p.iin || '', p.kaspi || '', p.amountVideo || '', p.amountProduct || '', p.amount || 0, p.isIp ? 'ИП' : '', p.name || '', p.statusLabel, p.notes || '', p.afterComment ? p.afterComment + (p.afterCommentBy ? ' (' + p.afterCommentBy + ')' : '') : ''])], 'Оплаты');
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
   const normName = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-яәіңғүұқөһ ]/g, ' ').replace(/\s+/g, ' ').trim();
