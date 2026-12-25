@@ -2323,6 +2323,14 @@ app.get("/api/social-views/force", (req,res)=>{
   }
   lastForcedViewsAt = Date.now();
   const month = new Date(Date.now() + 5*3600*1000).toISOString().slice(0,7);
+  // 25.12.2026 (Нина): &from=2026-07 — обновить все месяцы с указанного по текущий. Если ролик удалён
+  // или не найден, прежняя цифра охвата остаётся (см. applyResult в social-views.js).
+  const from = /^\d{4}-\d{2}$/.test(String(req.query.from||"")) ? String(req.query.from) : null;
+  const months = []; if(from && from <= month){ let [y,m] = from.split("-").map(Number); for(let i=0;i<36;i++){ const k = `${y}-${String(m).padStart(2,"0")}`; months.push(k); if(k===month) break; m++; if(m>12){ m=1; y++; } } }
+  if(months.length > 1){
+    maybeSyncSocialViews(true, {months, recentDays: 7});
+    return say(200, `Запущено обновление охватов всех роликов за ${months[0]} — ${month} (Instagram и TikTok по ссылкам). Если ролик удалён, прежняя цифра остаётся.\nЭто долго — 30–60 минут. Потом обновите страницу Barter Box.\n` + lastInfo);
+  }
   maybeSyncSocialViews(true, {month, recentDays: 7});
   say(200, `Запущено обновление охватов всех роликов за ${month} и вышедших за последние 7 дней (Instagram и TikTok по ссылкам).\nЧерез 10–15 минут обновите страницу Barter Box.\n` + lastInfo);
 });

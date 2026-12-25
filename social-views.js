@@ -201,7 +201,7 @@ function reconcileStored(state) {
 let running = false;
 // month ("YYYY-MM") + kind ("micro"|"large") — кнопка «Обновить охваты» на открытой вкладке:
 // обновляем ВСЕ ролики этой вкладки за этот месяц (кроме проверенных меньше часа назад), остальное не трогаем.
-async function syncSocialViews(state, { force = false, month = null, kind: onlyKind = null, recentDays = 0, log = console.log } = {}) {
+async function syncSocialViews(state, { force = false, month = null, months = null, kind: onlyKind = null, recentDays = 0, log = console.log } = {}) {
   const token = process.env.APIFY_TOKEN;
   if (!token) { state.socialViewsSync = { lastRunAt: new Date().toISOString(), error: "APIFY_TOKEN не задан в Render", updated: 0 }; return false; }
   if (running) return false;
@@ -213,15 +213,17 @@ async function syncSocialViews(state, { force = false, month = null, kind: onlyK
   try {
     summary.replacedFromStored = reconcileStored(state);
     const jobs = [];
-    const monthOk = month && /^\d{4}-\d{2}$/.test(month);
-    summary.scope = monthOk ? { month, kind: onlyKind || "all" } : null;
+    // 25.12.2026 (Нина): можно обновить сразу несколько месяцев (months: ["2026-07", …]).
+    const monthSet = new Set((Array.isArray(months) ? months : [month]).filter((m) => m && /^\d{4}-\d{2}$/.test(m)));
+    const monthOk = monthSet.size > 0;
+    summary.scope = monthOk ? { month: [...monthSet].join(","), kind: onlyKind || "all" } : null;
     for (const [kind, list] of [["micro", state.microInfluencerDeals || []], ["large", state.influencerDeals || []]]) {
       if (monthOk && onlyKind && onlyKind !== kind) continue;
       for (const d of list) for (const t of targetsOf(d, kind)) {
         if (monthOk) {
           const pd = pubDateOf(d, kind);
           const recent = recentDays > 0 && pd && daysBetween(pd, today) >= 0 && daysBetween(pd, today) <= recentDays;
-          if (!pd || (pd.slice(0, 7) !== month && !recent)) continue;
+          if (!pd || (!monthSet.has(pd.slice(0, 7)) && !recent)) continue;
           const prev = d.socialViewsAuto && d.socialViewsAuto[t.net];
           const fresh = prev && prev.url === t.url && prev.fetchedAt && started - Date.parse(prev.fetchedAt) < H && prev.caption !== undefined;   // без описания — перепроверяем (11.12.2026)
           if (!fresh) jobs.push({ d, kind, t });
