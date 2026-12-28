@@ -44,11 +44,15 @@ function scopeOf(name) {
   const l = lvlOf(name); if (!l) return undefined;
   if (l === "admin") return null;
   if (l === "lead") return [name].concat(TEAMS[name] || []);
-  return [name];
+  return [name].concat(shareOf(name));
 }
 // 08.12.2026 (Нина): Сая видит дашборд по всем менеджерам (интеграции микро/средние — все, не только своя команда).
 // Оплаты, ТЗ на рассмотрении, диалоги и рабочий стол — по-прежнему своя команда.
 const DASH_ALL = new Set(["Сая"]);
+// 28.12.2026 (Нина): менеджер вместе с кем-то ведёт его блогеров — видит и меняет их в оплатах, ТЗ, планере и на рабочем столе.
+// Блогеры остаются за своим менеджером.
+const SHARE = { "Зарина": ["Анеля"] };
+function shareOf(name) { return (SHARE[String(name || "").trim()] || []).slice(); }
 function dashAll(name) { return DASH_ALL.has(String(name || "").trim()); }
 function leadOf(name) { for (const [l, m] of Object.entries(TEAMS)) if (m.includes(name)) return l; return null; }
 
@@ -129,4 +133,4 @@ function createAccounts({ dataDir }) {
   return { ready, verify, hasPassword, invite, inviteUser, accept, setPassword, setDisabled, list };
 }
 
-module.exports = { createAccounts, lvlOf, teamOf, leadOf, scopeOf, largeOwn, dashAll, TEAMS };
+module.exports = { createAccounts, lvlOf, teamOf, leadOf, scopeOf, largeOwn, dashAll, shareOf, TEAMS };

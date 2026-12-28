@@ -1150,7 +1150,7 @@ app.post("/api/auth/login", (req,res)=>{
 app.get("/api/auth/me", requireAuth, (req,res)=>{
   const s = req.session || {};
   const lvl = s.lvl || accountsMod.lvlOf(s.name) || null;
-  res.json({role: s.role, name: s.name || null, readOnly: !!s.readOnly, canExport: !!s.canExport, staff: STAFF_NAMES, lvl, team: lvl==="lead" ? accountsMod.teamOf(s.name) : [], dashAll: accountsMod.dashAll(s.name)});
+  res.json({role: s.role, name: s.name || null, readOnly: !!s.readOnly, canExport: !!s.canExport, staff: STAFF_NAMES, lvl, team: lvl==="lead" ? accountsMod.teamOf(s.name) : [], dashAll: accountsMod.dashAll(s.name), share: accountsMod.shareOf ? accountsMod.shareOf(s.name) : []});
 });
 
 // ---------- авторизация водителя (по номеру телефона, на который его добавили) ----------
