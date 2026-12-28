@@ -3697,7 +3697,7 @@ const STAFF_GROUPS = [["Менеджеры",["Камила","Зарина","Ма
         const data = await withBusy(btn, ()=> Api.login(role, login, password, actor));
         saveActor(data.name || actor);
         UI.role = data.role || role; UI.authToken = data.token; UI.readOnly = !!data.readOnly; UI.canExport = !!data.canExport; saveSession(); UI.tab = ["Ольга","Алтынай","Айгерим"].includes(data.name||actor) ? "dashboard" : "desk";
-        try{ const me = await Api.me(); UI.lvl = me.lvl || null; UI.team = me.team || []; UI.dashAll = !!me.dashAll; }catch(e){}
+        try{ const me = await Api.me(); UI.lvl = me.lvl || null; UI.team = me.team || []; UI.dashAll = !!me.dashAll; UI.share = me.share || []; }catch(e){}
         gateClaim();
         await DataManager.load(); // токена не было до этого момента — предыдущая попытка загрузки данных 401'ится
         render();
@@ -3774,6 +3774,8 @@ function isBoss(){ return UI.role==="marketer" && ["Сауле","Мария","К
 // Чьи данные видит тимлид: себя и свою команду (null — без ограничений).
 // 08.12.2026 (Нина): дашборд, план месяца и сводка — Сая видит всех менеджеров
 function bbDashScope(){ return UI.dashAll ? null : bbScopeNames(); }
+// 28.12.2026: «свои» блогеры — свои и тех, кого менеджер ведёт вместе (UI.share, напр. Зарина + Анеля).
+function isMineResp(r){ r = String(r||"").trim(); return !!UI.actorName && (r===UI.actorName || (UI.share||[]).includes(r)); }
 function bbScopeNames(){ return UI.role==="marketer" && UI.lvl==="lead" && UI.actorName ? [UI.actorName].concat(UI.team||[]) : null; }
 function tabsForRole(){
   const t = tabsForRoleRaw().filter(x=> !(isBoss() && x.id==="desk"));
@@ -10418,7 +10420,7 @@ function modalDateCheck(){
 // «Требует внимания» на Рабочем столе: что горит и что делать дальше.
 function waLink(phone, text){ const p = String(phone||"").replace(/\D/g,"").replace(/^8(?=\d{10}$)/,"7"); return p ? `https://wa.me/${p}?text=${encodeURIComponent(text||"")}` : ""; }
 function attentionItems(){
-  const today = todayStr(), mine = d=> (crmIsLeadName() && UI.deskAll) ? true : (!UI.actorName || d.responsible===UI.actorName);
+  const today = todayStr(), mine = d=> (crmIsLeadName() && UI.deskAll) ? true : (!UI.actorName || isMineResp(d.responsible));
   const out = [];
   for(const d of (DataManager.state.microInfluencerDeals||[])){
     if(!mine(d) || /отмен/i.test(String(d.problemStatus||"")) || String(d.plannedDate||d.publishDate||"").slice(0,7)!==today.slice(0,7)) continue;
@@ -11082,7 +11084,7 @@ function tzbStats(){
 }
 function tplTzBase(){
   if(!TZB.data && !TZB.loading) setTimeout(tzbLoad, 0);
-  const deals = DataManager.state.microInfluencerDeals || [], today = todayStr(), mine = d=> d && d.responsible===UI.actorName;
+  const deals = DataManager.state.microInfluencerDeals || [], today = todayStr(), mine = d=> d && isMineResp(d.responsible);
   const reqs = (TZB.data && TZB.data.requests) || [], sent = (TZB.data && TZB.data.sent) || [];
   const reqIds = new Set(reqs.map(r=> String(r.integrationId)));
   // Запросы: заявки в Blogery Audit (новая/в работе) + интеграции без ТЗ, которые ещё не вышли
@@ -11404,11 +11406,11 @@ function tplPlanner(){
   const mgrs = [...new Set(all.map(d=> d.responsible).filter(Boolean))].sort((a,b)=> a.localeCompare(b,"ru"));
   const prods = [...new Set(all.map(d=> d.product).filter(Boolean))].sort((a,b)=> a.localeCompare(b,"ru")).slice(0,200);
   let ds = all.filter(d=> plnDealDay(d, PLN.mode).startsWith(PLN.month));
-  if(PLN.who==="mine") ds = ds.filter(d=> d.responsible===UI.actorName);
+  if(PLN.who==="mine") ds = ds.filter(d=> isMineResp(d.responsible));
   if(PLN.mgr) ds = ds.filter(d=> d.responsible===PLN.mgr);
   if(PLN.prod) ds = ds.filter(d=> d.product===PLN.prod);
   const byDay = new Map(); for(const d of ds){ const k = plnDealDay(d, PLN.mode); if(!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(d); }
-  const cnt = s=> ds.filter(d=> plnStatus(d)===s).length, mineN = ds.filter(d=> d.responsible===UI.actorName).length;
+  const cnt = s=> ds.filter(d=> plnStatus(d)===s).length, mineN = ds.filter(d=> isMineResp(d.responsible)).length;
   const [y, m] = PLN.month.split("-").map(Number), first = new Date(y, m-1, 1), days = new Date(y, m, 0).getDate(), lead = (first.getDay()+6)%7;
   const monthTitle = first.toLocaleDateString("ru-RU",{month:"long", year:"numeric"});
   const cells = []; for(let i=0;i<lead;i++) cells.push(null); for(let dd=1; dd<=days; dd++) cells.push(`${PLN.month}-${String(dd).padStart(2,"0")}`);
@@ -11424,7 +11426,7 @@ function tplPlanner(){
   const fl = dayList.filter(d=> PLN.dayF==="all" ? true : plnStatus(d)===PLN.dayF);
   const groups = new Map(); for(const d of fl){ const k = d.responsible||"Без ответственного"; if(!groups.has(k)) groups.set(k, []); groups.get(k).push(d); }
   const gOrder = [...groups.keys()].sort((a,b)=> (a===UI.actorName?-1:b===UI.actorName?1:0) || a.localeCompare(b,"ru"));
-  const due = PLN.day ? all.filter(d=> microVideoDue(d)===PLN.day && (PLN.who!=="mine" || d.responsible===UI.actorName)) : [];
+  const due = PLN.day ? all.filter(d=> microVideoDue(d)===PLN.day && (PLN.who!=="mine" || isMineResp(d.responsible))) : [];
   const dueWait = due.filter(d=> !microDealPublished(d) && !["received","approved","lead"].includes(videoStageOf(d)));
   const stTxt = d=>{ const s = plnStatus(d); if(s==="ok") return d.reelsLink||d.tiktokVideoLink ? "ссылка поставлена" : "вышло"; if(s==="move") { const p = PLN._prop.get(d.id); return p ? "блогер просит на "+ddmmStr(p) : "перенесено"; } if(s==="late") return "дата прошла — нет ссылки"; const vs = videoStageOf(d); return vs==="received"||vs==="lead" ? "видео на проверке" : vs==="approved" ? "видео одобрено" : /доставлен/i.test(String(d.productStatus||"")) ? "товар вручён" : "ждём видео"; };
   const ico = {ok:"<span style='color:#1E9E6A'>✓</span>", late:"<span style='color:#C42B45'>!</span>", move:"<span style='color:#9A6400'>↷</span>", wait:"<span class='mut'>·</span>"};
@@ -13325,7 +13327,7 @@ function renderInvite(token){
       if(p1.length < 8) return toast("Пароль — минимум 8 символов", true); if(p1 !== p2) return toast("Пароли не совпадают", true);
       try{ const r = await fetch("/api/auth/invite", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({token, password:p1})}); const d = await r.json(); if(!r.ok) throw Error(d.error||"Не сохранилось");
         history.replaceState(null, "", location.pathname); saveActor(d.name); UI.role = d.role || "marketer"; UI.authToken = d.token; UI.canExport = !!d.canExport; UI.readOnly = false; UI.tab = "desk"; saveSession();
-        try{ const me = await Api.me(); UI.lvl = me.lvl || null; UI.team = me.team || []; UI.dashAll = !!me.dashAll; }catch(e){}
+        try{ const me = await Api.me(); UI.lvl = me.lvl || null; UI.team = me.team || []; UI.dashAll = !!me.dashAll; UI.share = me.share || []; }catch(e){}
         await DataManager.load(); render(); toast("Пароль сохранён. Дальше входите по логину «"+j.login+"» и этому паролю"); }catch(e){ toast(e.message, true); } };
   }).catch(()=>{ const b = document.getElementById("inv-body"); if(b) b.textContent = "Нет связи с сервером"; });
 }
@@ -17404,7 +17406,7 @@ async function maybeOpenFlowCrmProfile(){const id=new URL(location.href).searchP
 document.addEventListener("DOMContentLoaded", async ()=>{
   loadSession();
   if(UI.authToken && UI.role && UI.role!=="driver"){
-    try{ const me = await Api.me(); UI.canExport = !!me.canExport; UI.lvl = me.lvl || null; UI.team = me.team || []; UI.dashAll = !!me.dashAll; if(me.name) saveActor(me.name); saveSession(); }catch(e){}
+    try{ const me = await Api.me(); UI.canExport = !!me.canExport; UI.lvl = me.lvl || null; UI.team = me.team || []; UI.dashAll = !!me.dashAll; UI.share = me.share || []; if(me.name) saveActor(me.name); saveSession(); }catch(e){}
     if(UI.actorName && !isLargeUser() && !isBoss() && UI.tab==="dashboard") UI.tab = "desk";
   }
   try{
