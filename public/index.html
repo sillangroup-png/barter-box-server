@@ -11397,9 +11397,10 @@ function tplPlanner(){
   const t = todayStr(); if(!PLN.month) PLN.month = t.slice(0,7);
   PLN._prop = new Map(((DataManager.state.coord||{}).events||[]).filter(e=> !e.read && e.proposedDate && e.dealId).map(e=> [e.dealId, e.proposedDate])); if(plnOnlyOut()) PLN.mode = "out";
   let all = (DataManager.state.microInfluencerDeals||[]).filter(d=> !/отмен/i.test(String(d.problemStatus||"")));
-  if(isAltOnly()){ // свои микро + свои крупные в том же виде
+  // 29.12.2026 (Нина): Ольге и Айгерим — в планере тоже свои крупные интеграции (как у Алтынай), микро остаются все.
+  if(isAltOnly() || (isLargeUser() && UI.role==="marketer")){ // свои микро + свои крупные в том же виде
     const me = UI.actorName;
-    all = all.filter(d=> d.responsible===me).concat((DataManager.state.influencerDeals||[]).filter(d=> d.responsible===me && d.status!=="Отменена").map(d=>({
+    all = (isAltOnly() ? all.filter(d=> d.responsible===me) : all).concat((DataManager.state.influencerDeals||[]).filter(d=> d.responsible===me && d.status!=="Отменена").map(d=>({
       id: -d.id, _large: true, blogerName: d.blogerLogin||"", instagramAccount: d.instagramLink||"", product: d.product||"", responsible: d.responsible,
       plannedDate: d.plannedDate||"", publishDate: d.publishedDate||"", reelsLink: d.reelsLink||"", videoStatus: ["Опубликована","Закрыта","Оплачена"].includes(d.status) ? "опубликовано" : "" })));
   }
