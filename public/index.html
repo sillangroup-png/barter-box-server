@@ -3175,8 +3175,13 @@ const MICRO_PROBLEM_REASONS = [
   {code:"P09", label:"Видео заблокировано / охват срезан"},
   {code:"P10", label:"Другое"},
 ];
-const MICRO_PROBLEM_STATUSES = ["Открыта","В работе","Решена","Отказ от блогера"];
-const MICRO_PROBLEM_RANK = {"Отказ от блогера":4, "Открыта":3, "В работе":2, "Решена":1};
+// 28.12.2026 (Нина): «Не ждём / отменена» — блогер не отвечает насчёт видео, ролик может и не выйти.
+// Интеграция остаётся в таблице и истории, но не считается ожидаемой: её нет в «ещё выйдет», просрочках,
+// напоминаниях, планере и авто-сообщениях блогеру (везде, где фильтр /отмен/ по статусу проблемы).
+const MICRO_NOWAIT_STATUS = "Не ждём / отменена";
+const MICRO_PROBLEM_STATUSES = ["Открыта","В работе","Решена",MICRO_NOWAIT_STATUS,"Отказ от блогера"];
+const MICRO_PROBLEM_RANK = {"Отказ от блогера":4, [MICRO_NOWAIT_STATUS]:3.5, "Открыта":3, "В работе":2, "Решена":1};
+const microNoWait = d => !!d && String(d.problemStatus||"") === MICRO_NOWAIT_STATUS;
 const microProblemReasonLabel = code => (MICRO_PROBLEM_REASONS.find(r=>r.code===code)||{}).label || code || "";
 const microProblemStatusOf = d => d && d.problemReason ? (MICRO_PROBLEM_STATUSES.includes(d.problemStatus) ? d.problemStatus : "Открыта") : "";
 // Активная проблема — всё, кроме «Решена».
@@ -7119,7 +7124,8 @@ function tplMicroInfluencers(){
             const hasBaseline = r && r.hasBaseline;
             const pb = problemIdx.get(microBloggerKey(d.blogerName));
             const rowStyle = !pb || pb.status==="Решена" ? "" : ` style="background:${pb.status==="Отказ от блогера" ? "rgba(200,40,50,.16)" : "rgba(220,60,70,.08)"}"`;
-            return `<tr${rowStyle}>
+            const nw = microNoWait(d);
+            return `<tr${nw ? ` style="opacity:.55" title="Не ждём: блогер не отвечает, видео может не выйти. В истории остаётся, в «выйдет» и напоминания не попадает"` : rowStyle}>
               <td class="rowcheck"><input type="checkbox" class="micro-row-check" data-id="${d.id}" ${UI.selectedMicroIds.has(d.id)?'checked':''}></td>
               <td>${pageOffset+i+1}</td>
               <td class="sticky-col">${pb && pb.status==="Отказ от блогера" ? '<span title="Отказ от блогера">⛔ </span>' : ""}${UI.readOnly ? "" : `<button class="btn btn-ghost btn-sm micro-more" data-id="${d.id}" title="Ещё интеграции этому блогеру — несколько строк сразу" style="padding:0 6px;margin-right:4px">＋</button>`}${inlineEditSpan(`<b>${escapeHtml(d.blogerName)}</b>`, d.id, 'blogerName', d.blogerName||'', 'text')} <button type="button" class="mbc-open" data-name="${escapeHtml(d.blogerName||'')}" title="Карточка блогера: история интеграций, новая интеграция"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16.5c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M15 10h3M15 13.5h3"/></svg></button>${microHasStories(d) ? ` <span style="font-size:10.5px;padding:1px 6px;border-radius:8px;background:var(--canvas);border:1px solid var(--line);white-space:nowrap" title="${escapeHtml(microFormatOf(d))}">📱 сторис</span>` : ""}${(()=>{ const k = microIpTodo(d); return k === "marking" ? ` <span style="font-size:10.5px;padding:1px 7px;border-radius:8px;background:#fff4e0;color:#7a4a00;white-space:nowrap" title="Оплата через ИП: на видео нужна надпись «${escapeHtml(MICRO_AD_MARKING)}»">ИП · маркировка</span>` : k === "avr" ? ` <span style="font-size:10.5px;padding:1px 7px;border-radius:8px;background:#fde8ee;color:#9b1c3c;white-space:nowrap" title="Видео вышло — блогер должен прислать АВР">ждём АВР</span>` : ""; })()}${d.phone?`<br><span style="color:var(--ink-mute);font-size:11px">${escapeHtml(d.phone)}</span>`:""}</td>
@@ -10524,7 +10530,7 @@ function modalMicroCardOld(d){
             <label style="display:flex;flex-direction:column;gap:4px"><span class="pv-lbl">TikTok</span><input class="pv-inp mc-link" data-f="tiktokVideoLink" value="${escapeHtml(d.tiktokVideoLink||"")}" placeholder="вставьте и Enter"></label>
             <label style="display:flex;flex-direction:column;gap:4px"><span class="pv-lbl">Сторис — папка</span><input class="pv-inp mc-link" data-f="storiesLink" value="${escapeHtml(d.storiesLink||"")}" placeholder="Google Диск"></label></div>
           ${UI.readOnly || !(/Сторис/.test(microFormatOf(d)) || d.storiesLink || Number(d.factReachStories)>0) ? "" : `<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:10px"><label style="display:flex;flex-direction:column;gap:4px"><span class="pv-lbl">Сторис: просмотры</span><input type="number" min="0" class="pv-inp mc-f" data-f="factReachStories" data-num="1" value="${Number(d.factReachStories)||""}" style="width:150px"></label><label style="display:flex;flex-direction:column;gap:4px"><span class="pv-lbl">Сторис: клики по ссылке</span><input type="number" min="0" class="pv-inp mc-f" data-f="storiesClicks" data-num="1" value="${Number(d.storiesClicks)||""}" style="width:150px"></label><span class="mut" style="font-size:11.5px;padding-bottom:6px">со скрина статистики блогера</span></div>`}
-          ${UI.readOnly ? "" : `<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:10px"><label style="display:flex;flex-direction:column;gap:4px"><span class="pv-lbl">Дата выхода (факт)</span><input type="date" class="pv-inp" id="mc-fact" value="${escapeHtml(String(d.publishDate||"").slice(0,10))}" style="width:160px"></label>${!pub ? `<button class="btn btn-sm" id="mc-out-today">Вышло сегодня${/Сторис/.test(microFormatOf(d))?" (сторис)":""}</button>` : ""}<span class="mut" style="font-size:11.5px;padding-bottom:6px">для сторис и когда ссылки нет — отметьте вручную</span></div>`}
+          ${UI.readOnly ? "" : `<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:10px"><label style="display:flex;flex-direction:column;gap:4px"><span class="pv-lbl">Дата выхода (факт)</span><input type="date" class="pv-inp" id="mc-fact" value="${escapeHtml(String(d.publishDate||"").slice(0,10))}" style="width:160px"></label>${!pub ? `<button class="btn btn-sm" id="mc-out-today">Вышло сегодня${/Сторис/.test(microFormatOf(d))?" (сторис)":""}</button>` : ""}${!pub ? (microNoWait(d) ? `<button class="btn btn-sm" id="mc-nowait-off" title="Вернуть в ожидание видео">Снова ждём видео</button><span class="pill" style="background:#eee;color:#555;padding:4px 8px;border-radius:10px;font-size:11.5px">не ждём · не отвечает</span>` : `<button class="btn btn-sm btn-ghost" id="mc-nowait" title="Блогер не отвечает, видео может не выйти. Интеграция останется в истории, но уйдёт из «выйдет», просрочек и напоминаний">Не отвечает — не ждём</button>`) : ""}<span class="mut" style="font-size:11.5px;padding-bottom:6px">для сторис и когда ссылки нет — отметьте вручную</span></div>`}
           ${d.linkAuto ? `<div class="pv-note" style="margin-top:8px">Ссылку нашла система сама${d.linkAuto.confirmedBy?" · подтвердила "+escapeHtml(d.linkAuto.confirmedBy):""} — проверьте, что это тот ролик.</div>` : ""}
           <div class="mut" style="font-size:11.5px;margin-top:6px">По ссылке статус станет «опубликовано», дата выхода — сегодня${d.publishDate?" · вышло "+ddmmStr(d.publishDate):""}. Охват — ${microDealFactReach(d) ? fmtNum(microDealFactReach(d)) : "соберётся по ссылке"}.</div>`)}
         ${UI.readOnly ? "" : card("Оплата", `${(()=>{ const pmv = d.paymentMethod || (ip ? "ИП" : "Наличные"); return `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><span class="pv-lbl">Как платим</span><button type="button" class="pv-chip mc-pm ${/налич/i.test(pmv)?"on":""}" data-v="Наличные">ИИН / Kaspi</button><button type="button" class="pv-chip mc-pm ${/^ип/i.test(pmv)?"on":""}" data-v="ИП">ИП</button><span class="mut" style="font-size:11.5px">сохраняется сразу</span></div><input type="hidden" id="mm-payment-method" value="${escapeHtml(pmv)}">`; })()}
@@ -10554,7 +10560,7 @@ function modalMicroCardOld(d){
   const tz = document.getElementById("mc-tz"); if(tz) tz.onchange = ()=>{ const [g,it] = tz.value.split("\u0001"); if(it) save({tz:it, tzGroup:g}, "ТЗ отмечено: " + it); };
   const br = document.getElementById("mc-brief"); if(br) br.onclick = async ()=>{ try{ const r = await apiFetch('/api/automation/brief-request/'+d.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notes:d.notes||""})}); if(r.url) window.open(r.url,'_blank','noopener'); else toast('Запрос ТЗ создан'); }catch(e){ toast(e.message,true); } };
   document.querySelectorAll(".mc-link").forEach(inp=>{ const go = ()=>{ const v = inp.value.trim(), f = inp.dataset.f; if(v === String(d[f]||"")) return; if(v && !/^https?:\/\//.test(v)){ toast("Вставьте ссылку целиком", true); return; }
-      const ch = {[f]: v}; if(v && f!=="storiesLink"){ ch.videoStatus = "опубликовано"; if(!d.publishDate) ch.publishDate = todayStr(); } save(ch, "Ссылка сохранена"); };
+      const ch = {[f]: v}; if(v && f!=="storiesLink"){ ch.videoStatus = "опубликовано"; if(!d.publishDate) ch.publishDate = todayStr(); if(microNoWait(d)) ch.problemStatus = "Решена"; } save(ch, "Ссылка сохранена"); };
     inp.onkeydown = e=>{ if(e.key==="Enter") go(); }; inp.onblur = go; });
   bindVideoStageButtons(()=> microCardRefresh(d.id));
   wireDateProposals(()=>{ render(); microCardRefresh(d.id); });
@@ -10565,7 +10571,9 @@ function modalMicroCardOld(d){
     const f = st && !r && !t ? "Сторис" : st && r && !t ? "Reels + Сторис" : st ? "Сторис + Reels + TikTok" : "";
     save({contentFormat:f}, "Формат: "+(f||"Reels + TikTok")); });
   const fct = document.getElementById("mc-fact"); if(fct) fct.onchange = ()=>{ const v = fct.value; if(v === String(d.publishDate||"").slice(0,10)) return; if(v && v > todayStr()){ toast("Дата выхода не может быть в будущем — для будущего есть плановая дата", true); fct.value = d.publishDate||""; return; } save(v ? {publishDate:v, videoStatus:"опубликовано"} : {publishDate:""}, v ? "Дата выхода: "+ddmmStr(v) : "Дата выхода убрана"); };
-  const otd = document.getElementById("mc-out-today"); if(otd) otd.onclick = ()=> save({publishDate:todayStr(), videoStatus:"опубликовано"}, "Отмечено: вышло сегодня");
+  const otd = document.getElementById("mc-out-today"); if(otd) otd.onclick = ()=> save(Object.assign({publishDate:todayStr(), videoStatus:"опубликовано"}, microNoWait(d) ? {problemStatus:"Решена"} : {}), "Отмечено: вышло сегодня");
+  const nwb = document.getElementById("mc-nowait"); if(nwb) nwb.onclick = ()=> save({problemReason: d.problemReason || "P01", problemStatus: MICRO_NOWAIT_STATUS, problemAt: d.problemAt || todayStr(), problemNote: d.problemNote || ("Не отвечает насчёт видео — не ждём (" + ddmmStr(todayStr()) + ")")}, "Отмечено: не ждём. В истории осталось");
+  const nwo = document.getElementById("mc-nowait-off"); if(nwo) nwo.onclick = ()=> save({problemStatus:"Открыта"}, "Снова ждём видео");
   const pdt = document.getElementById("mc-pdate"); if(pdt) pdt.onchange = ()=>{ const v = pdt.value; if(v && v!==String(d.plannedDate||"").slice(0,10)) save({plannedDate:v}, "Дата выхода: "+ddmmStr(v)); };
   document.querySelectorAll(".mc-dc").forEach(b=> b.onclick = ()=> save(Object.assign({datesChecked:true}, b.dataset.k==="pub" ? {agreedDate: addDaysYMD(d.plannedDate,-2)} : {agreedDate: d.plannedDate, plannedDate: addDaysYMD(d.plannedDate,2)}), "Даты сохранены"));
   wireMicroPay(d.id); wireMicroIpParse(); wireMicroIpDocs(d.id);
@@ -11936,24 +11944,37 @@ function tplArticles(){
   for(const [c, x] of Object.entries(D.items||{})) if(!seen.has(c)) seen.set(c, x.name||"");
   // какие ШК сейчас в работе (есть интеграции без выхода) — наверх
   const live = new Map(); for(const d of DataManager.state.microInfluencerDeals||[]){ if(microDealPublished(d)) continue; for(const c of String(d.barcode||"").split(/[,;\s]+/).filter(Boolean)) live.set(c, (live.get(c)||0)+1); }
-  let rows = [...seen.entries()].map(([code, name])=> ({code, name, art:(D.items[code]||{}).article||"", by:(D.items[code]||{}).by||"", sug:(D.suggest||{})[code]||"", live:live.get(code)||0}));
+  let rows = [...seen.entries()].map(([code, name])=> ({code, name: (D.items[code]||{}).pinned ? ((D.items[code]||{}).name || name) : name, art:(D.items[code]||{}).article||"", by:(D.items[code]||{}).by||"", sug:(D.suggest||{})[code]||"", live:live.get(code)||0, pin: !!(D.items[code]||{}).pinned}));
+  // 29.12.2026 (Нина): главные товары закреплены и выделены наверху
+  const canPin = UI.actorName==="Нина" || ["lead","admin"].includes(UI.lvl) || (typeof crmIsLeadName==="function" && crmIsLeadName());
+  const pins = rows.filter(x=> x.pin && x.art).sort((a,b)=> String(a.name).localeCompare(String(b.name),"ru"));
   if(q) rows = rows.filter(x=> (x.code+" "+x.name+" "+x.art).toLowerCase().includes(q));
   if(KART.only==="empty") rows = rows.filter(x=> !x.art); if(KART.only==="live") rows = rows.filter(x=> x.live);
-  rows.sort((a,b)=> (b.live>0)-(a.live>0) || (!a.art)-(!b.art) || b.live-a.live || String(a.name).localeCompare(String(b.name),"ru"));
+  rows.sort((a,b)=> (b.pin-a.pin) || (b.live>0)-(a.live>0) || (!a.art)-(!b.art) || b.live-a.live || String(a.name).localeCompare(String(b.name),"ru"));
   const filled = [...seen.keys()].filter(c=> (D.items[c]||{}).article).length;
   return `
   <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:12px">
     <div><h1 style="margin:0;font-size:22px;font-weight:800">Артикулы Kaspi</h1><div class="mut" style="margin-top:3px">ШК товара → номер карточки на kaspi.kz. Подсказка появляется в чате с блогером, в окне «Одобрить видео» и в быстрой фразе «Артикул».</div></div>
     <div class="mut" style="font-size:12.5px">заполнено ${filled} из ${seen.size}</div>
   </div>
+  ${pins.length ? `<div style="background:#FFF4F9;border:2px solid #D6337E;border-radius:14px;padding:12px 14px;margin-bottom:14px">
+    <div style="font-weight:800;font-size:14px;margin-bottom:8px">📌 Главные товары — артикулы Kaspi</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px">
+    ${pins.map(x=>`<div style="background:#fff;border:1px solid #F1C6D9;border-radius:10px;padding:8px 10px">
+      <div style="font-size:12.5px;font-weight:700;line-height:1.25">${escapeHtml(x.name||"—")}</div>
+      <div style="display:flex;align-items:baseline;gap:8px;margin-top:4px"><b style="font-size:17px;letter-spacing:.3px;color:#C2306F">${escapeHtml(x.art)}</b>
+        <a href="#" class="ka-copy" data-a="${escapeHtml(x.art)}" style="font-size:12px">скопировать</a>
+        <a href="https://kaspi.kz/shop/p/-${encodeURIComponent(x.art)}/" target="_blank" rel="noopener" style="font-size:12px">Kaspi</a></div>
+      <div class="mut" style="font-size:11px">ШК ${escapeHtml(x.code)}${x.live?` · в работе ${x.live}`:""}</div></div>`).join("")}
+    </div></div>` : ""}
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
     <input id="ka-q" class="pv-inp" placeholder="🔍 товар, ШК или артикул" value="${escapeHtml(KART.q)}" style="min-width:260px">
     ${[["","Все"],["live","Сейчас в работе"],["empty","Без артикула"]].map(([k,l])=>`<button class="pv-chip ka-only ${KART.only===k?"on":""}" data-k="${k}">${l}</button>`).join("")}
   </div>
   <div class="table-wrap"><table class="dlv-tbl"><thead><tr><th>Товар</th><th>ШК</th><th>В работе</th><th style="min-width:230px">Артикул Kaspi</th><th></th></tr></thead><tbody>
-  ${rows.slice(0,400).map(x=>`<tr><td class="wrap">${escapeHtml(x.name||"—")}</td><td class="mut">${escapeHtml(x.code)}</td><td>${x.live?`<span class="pv-st s-blue">${x.live}</span>`:`<span class="mut">—</span>`}</td>
+  ${rows.slice(0,400).map(x=>`<tr${x.pin?` style="background:#FFF4F9"`:""}><td class="wrap">${x.pin?"📌 ":""}${x.pin?`<b>${escapeHtml(x.name||"—")}</b>`:escapeHtml(x.name||"—")}</td><td class="mut">${escapeHtml(x.code)}</td><td>${x.live?`<span class="pv-st s-blue">${x.live}</span>`:`<span class="mut">—</span>`}</td>
     <td><input class="pv-inp ka-art" data-c="${escapeHtml(x.code)}" data-n="${escapeHtml(x.name||"")}" value="${escapeHtml(x.art)}" placeholder="${x.sug?"из переписки: "+escapeHtml(x.sug):"номер с kaspi.kz"}" style="width:150px">${x.sug && !x.art ? ` <button class="btn btn-sm ka-sug" data-c="${escapeHtml(x.code)}" data-n="${escapeHtml(x.name||"")}" data-a="${escapeHtml(x.sug)}" title="Взять артикул из переписки">✓ ${escapeHtml(x.sug)}</button>` : ""}${x.by?`<div class="mut" style="font-size:11px">${escapeHtml(x.by)}</div>`:""}</td>
-    <td>${x.art?`<a href="https://kaspi.kz/shop/p/-${encodeURIComponent(x.art)}/" target="_blank" rel="noopener">открыть на Kaspi</a>`:""}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">${KART.data?"Ничего не найдено":"Загружаю…"}</td></tr>`}
+    <td>${x.art?`<a href="https://kaspi.kz/shop/p/-${encodeURIComponent(x.art)}/" target="_blank" rel="noopener">открыть на Kaspi</a>`:""}${canPin && x.art ? ` <button class="btn btn-sm ka-pin" data-c="${escapeHtml(x.code)}" data-n="${escapeHtml(x.name||"")}" data-a="${escapeHtml(x.art)}" data-p="${x.pin?0:1}" title="${x.pin?"Открепить":"Закрепить наверху как главный товар"}">${x.pin?"Открепить":"📌 Закрепить"}</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">${KART.data?"Ничего не найдено":"Загружаю…"}</td></tr>`}
   </tbody></table></div>
   <div class="mut" style="font-size:12px;margin-top:8px">Артикул сохраняется, как только вы уйдёте из поля. ${rows.length>400?"Показаны первые 400 — уточните поиск.":""}</div>`;
 }
@@ -11964,6 +11985,9 @@ function wireArticles(){
       KART.data = KART.data || {items:{}, suggest:{}}; if(r.item) KART.data.items[code] = r.item; else delete KART.data.items[code]; toast(article ? "Артикул сохранён" : "Артикул убран"); if(el && el.tagName==="BUTTON") render(); }catch(e){ toast(e.message, true); } };
   document.querySelectorAll(".ka-art").forEach(i=> i.onchange = ()=> save(i.dataset.c, i.dataset.n, i.value.trim(), i));
   document.querySelectorAll(".ka-sug").forEach(b=> b.onclick = ()=> save(b.dataset.c, b.dataset.n, b.dataset.a, b));
+  document.querySelectorAll(".ka-copy").forEach(a=> a.onclick = e=>{ e.preventDefault(); navigator.clipboard.writeText(a.dataset.a); toast("Артикул скопирован"); });
+  document.querySelectorAll(".ka-pin").forEach(b=> b.onclick = async ()=>{ try{ const r = await apiFetch("/api/kaspi-articles/"+encodeURIComponent(b.dataset.c), {method:"PUT", headers:jsonHeaders, body:JSON.stringify({article:b.dataset.a, name:b.dataset.n, pinned: b.dataset.p==="1"})});
+      KART.data = KART.data || {items:{}, suggest:{}}; if(r.item) KART.data.items[b.dataset.c] = r.item; toast(b.dataset.p==="1" ? "Закреплено" : "Откреплено"); render(); }catch(e){ toast(e.message, true); } });
 }
 
 // 24.11.2026: готовые фразы в чате — клик вставляет текст, менеджер правит и отправляет.
