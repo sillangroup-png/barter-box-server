@@ -1909,7 +1909,7 @@ app.post("/api/micro-influencer-deals/import", requireAuth, (req,res)=>{
       const code2 = String(r["причина 2"]||"").trim().toUpperCase().slice(0,3);
       fields.problemReason2 = fields.problemReason && /^P(0[1-9]|10)$/.test(code2) && code2!==fields.problemReason ? code2 : "";
       const st = String(r["статус проблемы"]||"").trim();
-      fields.problemStatus = fields.problemReason ? (["Открыта","В работе","Решена","Отказ от блогера"].includes(st) ? st : "Открыта") : "";
+      fields.problemStatus = fields.problemReason ? (["Открыта","В работе","Решена","Не ждём / отменена","Отказ от блогера"].includes(st) ? st : "Открыта") : "";
       fields.problemNote = fields.problemReason ? String(r["комментарий проблемы"]||"").trim() : "";
       if(fields.problemReason && !(existing && existing.problemAt)) fields.problemAt = new Date().toISOString().slice(0,10);
     }
@@ -2292,7 +2292,12 @@ app.put("/api/kaspi-articles/:code", requireAuth, (req,res)=>{
   if(!state.kaspiArticles || typeof state.kaspiArticles !== "object") state.kaspiArticles = {};
   if(!art){ delete state.kaspiArticles[code]; persist(); return res.json({ok:true, item:null}); }
   if(art.length < 5) return res.status(400).json({error:"Артикул Kaspi — это номер из 6–12 цифр"});
-  state.kaspiArticles[code] = { article: art, name: String((req.body||{}).name||"").slice(0,200), by: s.name || "", at: new Date().toISOString() };
+  // 29.12.2026 (Нина): «закреплённые» главные товары — наверху вкладки «Артикулы». Закрепляют Нина и тимлиды/руководство,
+  // при обычной правке артикула менеджером закрепление сохраняется.
+  const prev = state.kaspiArticles[code] || {}, canPin = s.name === "Нина" || ["lead","admin"].includes(s.lvl);
+  const pinned = (canPin && (req.body||{}).pinned !== undefined) ? !!req.body.pinned : !!prev.pinned;
+  state.kaspiArticles[code] = { article: art, name: String((req.body||{}).name||"").slice(0,200) || prev.name || "", by: s.name || "", at: new Date().toISOString() };
+  if(pinned) state.kaspiArticles[code].pinned = true;
   persist(); res.json({ok:true, item: state.kaspiArticles[code]});
 });
 app.get("/api/sku-catalog", requireAuth, async (req,res)=>{
